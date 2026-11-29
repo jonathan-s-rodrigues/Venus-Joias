@@ -11,7 +11,7 @@
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;700&family=Lato:wght@300;400;700;900&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
-<link rel="stylesheet" href="css/loja.css?v=4">
+<link rel="stylesheet" href="css/loja.css?v=6">
 </head>
 <body>
 <header class="header">
@@ -38,7 +38,7 @@
   </div>
   <ul class="perks">
     <li><i class="fa-brands fa-pix"></i> <span><strong>Pix com desconto</strong><small id="perkPix">Pague e ganhe desconto</small></span></li>
-    <li><i class="fa-solid fa-credit-card"></i> <span><strong>Cartão em até <b id="perkParc">3</b>x</strong><small>Link seguro pelo Mercado Pago</small></span></li>
+    <li><i class="fa-solid fa-credit-card"></i> <span><strong>Cartão em até <b id="perkParc">3</b>x</strong><small>Link seguro pelo WhatsApp</small></span></li>
     <li><i class="fa-solid fa-truck-fast"></i> <span><strong>Entrega ou retirada</strong><small id="perkFrete">Consulte o frete</small></span></li>
   </ul>
 </section>
@@ -79,7 +79,14 @@
     <small id="pdpCat" class="muted"></small><h3 id="pdpNome"></h3>
     <div class="pdp-price" id="pdpPreco"></div><div class="muted" id="pdpParc"></div><div class="muted" id="pdpPix"></div>
     <div id="pdpEstoque" style="margin:12px 0"></div>
-    <div class="qty-controls"><button class="qty-btn" id="pdpMenos">−</button><strong id="pdpQtd">1</strong><button class="qty-btn" id="pdpMais">+</button></div>
+    <div id="pdpPers" class="pers" hidden>
+      <strong>✍️ Personalização</strong>
+      <div id="pdpTamBox" hidden><label for="pdpTamanho">Número da aliança *</label><input id="pdpTamanho" inputmode="numeric" maxlength="2" placeholder="Ex.: 18"></div>
+      <label class="pers-check"><input type="checkbox" id="pdpGravar"> Quero gravação personalizada <b id="pdpGravPreco"></b></label>
+      <div id="pdpGravBox" hidden><label for="pdpGravTexto">Texto a gravar *</label><input id="pdpGravTexto" maxlength="30" placeholder="Ex.: Ana &amp; João"><small class="muted">Até 30 caracteres. Confira a grafia: a gravação é feita sob encomenda e não tem troca.</small></div>
+      <p id="pdpPersErro" class="erro" role="alert"></p>
+    </div>
+    <div class="qty-controls" id="pdpQtyBox"><button class="qty-btn" id="pdpMenos">−</button><strong id="pdpQtd">1</strong><button class="qty-btn" id="pdpMais">+</button></div>
     <button class="btn-add" id="pdpAdd" style="margin-top:16px">Adicionar à sacola</button>
   </div></div></div>
 
@@ -132,6 +139,6 @@
   </div></div>
 </div></div>
 
-<script type="module" src="js/loja.js?v=4"></script>
+<script type="module" src="js/loja.js?v=6"></script>
 </body>
 </html>

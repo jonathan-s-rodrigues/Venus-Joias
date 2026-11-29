@@ -3,7 +3,7 @@ import { collection, getDocs, addDoc } from "https://www.gstatic.com/firebasejs/
 import { signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/9.22.1/firebase-auth.js";
 import { CONFIG as C } from './config.js';
 
-const $ = id => document.getElementById(id);
+const $ = id => document.getElementById(id) || (console.warn('[loja] elemento ausente no HTML:', id), document.createElement('div'));
 const BRL = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const CAT = { pulseiras: 'Pulseiras', colares: 'Colares', brincos: 'Brincos', conjuntos: 'Conjuntos', correntes: 'Correntes', tornozeleiras: 'Tornozeleiras', acessorios: 'Acessórios', itens: 'Itens' };
@@ -287,7 +287,8 @@ async function load() {
     renderHero(); renderDestaques(); renderFilters(); renderCatalog(); renderCart();
   } catch (e) {
     console.error(e);
-    $('products-grid').innerHTML = '<p class="muted" style="grid-column:1/-1">Não foi possível carregar o catálogo agora. Verifique o login Anônimo e as regras do Firestore (veja o LEIA-ME).</p>';
+    const cod = e?.code || e?.message || 'erro desconhecido';
+    $('products-grid').innerHTML = `<p class="muted" style="grid-column:1/-1">Não foi possível carregar o catálogo agora.<br><small>Motivo: ${esc(cod)}${/permission/i.test(cod) ? ' — confira as regras do Firestore e o login Anônimo no Firebase.' : ''}</small></p>`;
     renderHero();
   }
 }

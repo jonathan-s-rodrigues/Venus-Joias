@@ -37,3 +37,6 @@ Ative um ou mais canais na Vercel (variáveis em `.env.example`): **Telegram** (
 ## Painel: impressão e dashboard
 - **Imprimir / PDF** gera uma folha só do pedido escolhido (logo, itens, gravação, endereço, pagamento).
 - **Dashboard**: faturamento (sem frete), pedidos, ticket médio, peças vendidas, melhor mês, mais vendidos e categorias. Conta pedido do site só depois de pago.
+
+## Pró-labore (dashboard)
+Pró-labore = lucro de 20% da fórmula de preço, por peça vendida: `(custo × 1,20 + 9) × 1,10 × 0,20`. O dashboard mostra o total do período, a média por mês, o valor do mês atual e uma tabela mês a mês. Peças sem custo cadastrado ficam fora (o painel avisa).
