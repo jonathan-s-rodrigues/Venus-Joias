@@ -1,4 +1,5 @@
-import { db, initError, mp } from './_lib.js';
+import { db, initError, mp, siteUrl } from './_lib.js';
+import { notificar, resumoPedido } from './_notificar.js';
 
 export default async function handler(req, res) {
   if (initError || !process.env.MP_ACCESS_TOKEN) return res.status(500).end();
@@ -12,6 +13,7 @@ export default async function handler(req, res) {
     const orderId = pay.external_reference;
     if (!orderId) return res.status(200).end();
     const ref = db.collection('pedidos').doc(orderId);
+    let pagouAgora = false, pedido = null;
 
     await db.runTransaction(async t => {
       const snap = await t.get(ref); if (!snap.exists) return;
@@ -23,13 +25,18 @@ export default async function handler(req, res) {
           upd.mpStatus = 'valor_divergente';           // não confirma: conferir manualmente
           return t.update(ref, upd);
         }
+        // Estoque: soma por produto (peças personalizadas ficam em linhas separadas)
+        const qtdPorProduto = {};
+        if (!o.estoqueBaixado) for (const i of o.itens) qtdPorProduto[i.produtoId] = (qtdPorProduto[i.produtoId] || 0) + i.qtd;
         const prods = [];
-        if (!o.estoqueBaixado) for (const i of o.itens) { const pr = db.collection('produtos').doc(i.produtoId); prods.push({ pr, i, snap: await t.get(pr) }); }
-        for (const { pr, i, snap: ps } of prods) if (ps.exists) t.update(pr, { estoque: Math.max(0, (parseInt(ps.data().estoque, 10) || 0) - i.qtd) });
+        for (const pid of Object.keys(qtdPorProduto)) { const pr = db.collection('produtos').doc(pid); prods.push({ pr, q: qtdPorProduto[pid], snap: await t.get(pr) }); }
+        for (const { pr, q, snap: ps } of prods) if (ps.exists) t.update(pr, { estoque: Math.max(0, (parseInt(ps.data().estoque, 10) || 0) - q) });
         Object.assign(upd, { status: 'pago', estoqueBaixado: true });
+        pagouAgora = true; pedido = o;
       }
       t.update(ref, upd);
     });
+    if (pagouAgora) await notificar(resumoPedido('✅ PEDIDO PAGO', orderId, pedido, siteUrl(req)));
     return res.status(200).end();
   } catch (e) {
     console.error('[webhook-mp]', e);

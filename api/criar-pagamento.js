@@ -1,4 +1,5 @@
-import { db, initError, mp, CFG, r2, siteUrl, cotarFrete } from './_lib.js';
+import { db, initError, mp, CFG, r2, siteUrl, cotarFrete, carregarItens, HttpErr } from './_lib.js';
+import { notificar, resumoPedido } from './_notificar.js';
 
 const erro = (res, s, m, detalhe) => res.status(s).json({ erro: m, detalhe });
 
@@ -16,27 +17,14 @@ export default async function handler(req, res) {
     if (o.status === 'pago') return erro(res, 409, 'Pedido já pago');
     if (o.mpInitPoint) return res.json({ url: o.mpInitPoint });
 
-    // Recalcula TUDO no servidor a partir do catálogo (ignora valores enviados pelo navegador)
-    if (!Array.isArray(o.itens) || !o.itens.length || o.itens.length > 50) return erro(res, 400, 'Itens inválidos');
-    let sub = 0; const itens = [];
-    for (const i of o.itens) {
-      const qtd = Math.floor(Number(i.qtd));
-      if (!i.produtoId || !(qtd >= 1 && qtd <= 50)) return erro(res, 400, 'Item inválido');
-      const p = await db.collection('produtos').doc(String(i.produtoId)).get();
-      if (!p.exists) return erro(res, 400, 'Produto não encontrado');
-      const d = p.data(), preco = Number(d.precoFinal), est = parseInt(d.estoque ?? 0, 10) || 0;
-      if (!(preco > 0)) return erro(res, 400, 'Produto sem preço');
-      if (est < qtd) return erro(res, 409, `Estoque insuficiente: ${d.descricao}`);
-      itens.push({ produtoId: p.id, nome: d.descricao, valor: preco, qtd, total: r2(preco * qtd) });
-      sub += preco * qtd;
-    }
-    sub = r2(sub);
+    // Recalcula TUDO no servidor a partir do catálogo (preço, estoque e gravação)
+    const { itens, sub } = await carregarItens(o.itens);
     const desconto = o.pagamento === 'pix' ? r2(sub * CFG.DESCONTO_PIX) : 0;
     let frete = 0, servico = null;
     if (o.entrega?.tipo === 'frete') {
       const cep = String(o.entrega.cep || '').replace(/\D/g, '');
       if (cep.length !== 8 || !o.entrega.servicoId) return erro(res, 400, 'Informe o CEP e escolha o frete');
-      servico = (await cotarFrete({ cep, itens, sub })).find(x => x.id === String(o.entrega.servicoId));   // frete recalculado no servidor
+      servico = (await cotarFrete({ cep, itens, sub })).find(x => x.id === String(o.entrega.servicoId));
       if (!servico) return erro(res, 409, 'Frete indisponível. Escolha novamente.');
       frete = servico.preco;
     }
@@ -62,9 +50,12 @@ export default async function handler(req, res) {
       }),
     });
 
-    await ref.update({ ...(servico ? { entrega: { ...o.entrega, servicoNome: servico.nome, prazo: servico.prazo ?? null } } : {}), itens, subtotal: sub, desconto, frete, totalGeral: total, mpPreferenceId: pref.id, mpInitPoint: pref.init_point, mpStatus: 'aguardando' });
+    const entrega = servico ? { ...o.entrega, servicoNome: servico.nome, prazo: servico.prazo ?? null } : o.entrega;
+    await ref.update({ entrega, itens, subtotal: sub, desconto, frete, totalGeral: total, mpPreferenceId: pref.id, mpInitPoint: pref.init_point, mpStatus: 'aguardando' });
+    await notificar(resumoPedido('🛍️ NOVO PEDIDO — aguardando pagamento', orderId, { ...o, entrega, itens, totalGeral: total }, site));
     return res.json({ url: pref.init_point });
   } catch (e) {
+    if (e instanceof HttpErr) return erro(res, e.status, e.message);
     console.error('[criar-pagamento]', e);
     return erro(res, 500, 'Não foi possível iniciar o pagamento', String(e.message).slice(0, 300));
   }

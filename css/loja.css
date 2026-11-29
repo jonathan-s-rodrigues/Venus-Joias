@@ -502,3 +502,10 @@ body {
 .opt:has(input:disabled){cursor:not-allowed}
 
 .fretes{display:grid;gap:10px}
+
+.pers{display:grid;gap:10px;margin:12px 0;padding:14px;border:1px dashed var(--ink);border-radius:var(--radius-md);background:rgba(200,191,181,.14)}
+.pers[hidden],.pers [hidden]{display:none}
+.pers input:not([type=checkbox]){width:100%;padding:12px 14px;border:1px solid var(--border);border-radius:var(--radius-md);background:#fff;font:inherit;color:var(--ink)}
+.pers label{font-size:.78rem;font-weight:800;text-transform:uppercase;letter-spacing:.04em;display:block;margin-bottom:4px}
+.pers-check{display:flex!important;gap:8px;align-items:center;cursor:pointer;text-transform:none!important;font-size:.9rem!important}
+.cart-pers{display:block;color:#a05a00;font-weight:700;font-size:.8rem;margin-top:4px}

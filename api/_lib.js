@@ -66,3 +66,38 @@ export async function cotarFrete({ cep, itens, sub }) {
   if (CFG.FRETE_GRATIS_ACIMA && sub >= CFG.FRETE_GRATIS_ACIMA) opts[0] = { ...opts[0], preco: 0, gratis: true };  // frete grátis na opção mais barata
   return opts;
 }
+
+export class HttpErr extends Error { constructor(status, msg) { super(msg); this.status = status; } }
+const limpa = (t, n) => String(t ?? '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, n);
+
+// Lê preços/estoque/gravação do catálogo (nunca confia no navegador)
+export async function carregarItens(lista) {
+  if (!Array.isArray(lista) || !lista.length || lista.length > 50) throw new HttpErr(400, 'Itens inválidos');
+  let sub = 0; const itens = [], cache = {}, porProduto = {};
+  for (const i of lista) {
+    const qtd = Math.floor(Number(i.qtd));
+    if (!i.produtoId || !(qtd >= 1 && qtd <= 50)) throw new HttpErr(400, 'Item inválido');
+    const id = String(i.produtoId);
+    if (!cache[id]) { const s = await db.collection('produtos').doc(id).get(); if (!s.exists) throw new HttpErr(400, 'Produto não encontrado'); cache[id] = s.data(); }
+    const d = cache[id], preco = Number(d.precoFinal), est = parseInt(d.estoque ?? 0, 10) || 0;
+    if (!(preco > 0)) throw new HttpErr(400, 'Produto sem preço');
+    porProduto[id] = (porProduto[id] || 0) + qtd;
+    if (est < porProduto[id]) throw new HttpErr(409, `Estoque insuficiente: ${d.descricao}`);
+    const modo = d.personalizacao || 'nenhuma';
+    let pers = null, gravacaoValor = 0;
+    if (modo !== 'nenhuma') {
+      const g = i.personalizacao || i.grav || {};
+      const texto = limpa(g.texto, 30), tamanho = String(g.tamanho ?? '').replace(/\D/g, '').slice(0, 2);
+      if (modo === 'alianca' && !tamanho) throw new HttpErr(400, `Informe o número da aliança: ${d.descricao}`);
+      if (texto || (modo === 'alianca' && tamanho)) {
+        if (qtd !== 1) throw new HttpErr(400, 'Peças personalizadas devem ser adicionadas uma a uma');
+        pers = { texto, tamanho: modo === 'alianca' ? tamanho : '' };
+        if (texto) gravacaoValor = r2(Math.max(0, Number(d.gravacaoPreco ?? 20)));
+      }
+    }
+    const valor = r2(preco + gravacaoValor);
+    itens.push({ produtoId: id, nome: String(d.descricao).trim(), valor, qtd, total: r2(valor * qtd), personalizacao: pers, gravacaoValor });
+    sub += valor * qtd;
+  }
+  return { itens, sub: r2(sub) };
+}

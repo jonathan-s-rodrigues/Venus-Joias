@@ -40,6 +40,7 @@
     <div class="nav-abas no-print">
         <button class="aba-nav aba-ativa" data-aba="pedidos">📋 Pedidos</button>
         <button class="aba-nav" data-aba="produtos">📦 Produtos</button>
+        <button class="aba-nav" data-aba="dashboard">📊 Dashboard</button>
     </div>
     <a href="../" class="btn-tool" style="font-size:.75rem;color:var(--accent-pink)">← Ver loja</a><br>
     <button id="btnSair" class="btn-tool" style="display:none; margin-top: 10px;">Sair do Painel</button>
@@ -163,6 +164,23 @@
 
             <div class="grid-form">
                 <div class="campo">
+                    <label for="prodPersonalizacao">✍️ Personalização</label>
+                    <select id="prodPersonalizacao">
+                        <option value="nenhuma">Nenhuma</option>
+                        <option value="nome">Gravação de nome (ex.: pulseira)</option>
+                        <option value="alianca">Aliança (número + gravação)</option>
+                    </select>
+                    <small style="color:#777;font-size:.72rem;display:block;margin-top:6px">Aliança: a cliente informa o <strong>número</strong> (obrigatório) e pode pedir gravação.</small>
+                </div>
+                <div class="campo">
+                    <label for="prodGravacaoPreco">Valor da gravação (R$)</label>
+                    <input type="number" id="prodGravacaoPreco" step="0.01" min="0" value="20.00">
+                    <small style="color:#777;font-size:.72rem;display:block;margin-top:6px">Cobrado por peça quando há gravação. Ajuste depois de consultar o gravador.</small>
+                </div>
+            </div>
+
+            <div class="grid-form">
+                <div class="campo">
                     <label for="prodFoto">📸 Foto do Produto</label>
                     <input type="file" id="prodFoto" accept="image/*">
                     <small style="color: #999; font-size: 0.7rem; display: block; margin-top: 5px;">Até 10 MB. A foto será otimizada automaticamente. Ao editar, a foto atual é mantida até você escolher outra.</small>
@@ -203,6 +221,17 @@
         <div id="listaProdutos" class="lista-produtos">
             <p class="vazio">Carregando produtos...</p>
         </div>
+    </section>
+    <section id="aba-dashboard" class="aba-conteudo card no-print" style="display:none;">
+        <div class="dash-head">
+            <h3 style="margin:0;border:0;padding:0">📊 Dashboard</h3>
+            <select id="dashPeriodo" style="max-width:220px">
+                <option value="tudo">Todo o período</option>
+                <option value="ano">Este ano</option>
+                <option value="mes">Este mês</option>
+            </select>
+        </div>
+        <div id="dashboard"><p class="vazio">Carregando…</p></div>
     </section>
 </main>
 

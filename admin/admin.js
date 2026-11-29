@@ -177,6 +177,7 @@ onAuthStateChanged(auth, (user) => {
 function carregarPedidosCloud() {
     onSnapshot(query(pedidosRef, orderBy('createdAt', 'desc')), (snapshot) => {
         pedidosCache = snapshot.docs.map(docSnap => ({ id: docSnap.id, ...docSnap.data() }));
+        renderDashboard();
         const container = document.getElementById('containerPedidos');
         if (!pedidosCache.length) {
             container.innerHTML = '<p class="vazio">Nenhum pedido salvo ainda. Monte seu primeiro pedido acima.</p>';
@@ -185,13 +186,13 @@ function carregarPedidosCloud() {
         container.innerHTML = pedidosCache.map(p => `
             <div class="pedido-salvo">
                 <div class="pedido-header"><span>Cliente: ${escapeHtml(p.cliente)}${p.telefone ? ' • ' + escapeHtml(p.telefone) : ''}${p.origem === 'site' ? ' <small>(site)</small>' : ''}</span><span>${escapeHtml(p.data)}</span></div>
-                ${p.itens.map(i => `<div class="pedido-item"><span>${escapeHtml(i.nome)}</span><span>${i.qtd}x</span><span>R$ ${Number(i.total).toFixed(2)}</span></div>`).join('')}
+                ${p.itens.map(i => `<div class="pedido-item"><span>${escapeHtml(i.nome)}${descPers(i)}</span><span>${i.qtd}x</span><span>R$ ${Number(i.total).toFixed(2)}</span></div>`).join('')}
                 ${p.entrega ? `<div style="font-size:.8rem;padding:8px 0">🚚 ${escapeHtml(p.entrega.servicoNome || p.entrega.tipo)}${p.entrega.rua ? ' — ' + escapeHtml(p.entrega.rua + ', ' + p.entrega.numero + ' ' + (p.entrega.bairro || '') + ' ' + (p.entrega.cidade || '') + '/' + (p.entrega.uf || '')) : ''} &nbsp;|&nbsp; 💳 ${escapeHtml(p.pagamento || '-')}${p.obs ? ' &nbsp;|&nbsp; 📝 ' + escapeHtml(p.obs) : ''}</div>` : ''}
                 ${p.status ? `<div class="no-print" style="margin-top:8px"><select onchange="mudarStatus('${p.id}', this.value)" style="max-width:240px">${['novo','pago','enviado','entregue','cancelado'].map(x => `<option value="${x}" ${p.status === x ? 'selected' : ''}>Status: ${x}</option>`).join('')}</select></div>` : ''}
                 <div class="pedido-footer">Total Geral: R$ ${Number(p.totalGeral).toFixed(2)}</div>
                 <div class="acoes-pedido no-print">
                     <button class="btn-mini btn-whatsapp" onclick="enviarWhatsApp('${p.id}')">WhatsApp</button>
-                    <button class="btn-mini" onclick="window.print()">Imprimir</button>
+                    <button class="btn-mini" onclick="imprimirPedido('${p.id}')">Imprimir / PDF</button>
                     <button class="btn-mini" style="color:red" onclick="excluirPedido('${p.id}')">Excluir</button>
                 </div>
             </div>
@@ -219,6 +220,7 @@ function carregarProdutosCloud() {
 }
 
 function atualizarDatalistProdutos() {
+    renderDashboard();
     const list = document.getElementById('produtosList');
     if (!list) return;
     list.innerHTML = produtosCache
@@ -372,6 +374,8 @@ function limparEditorProduto() {
     document.getElementById('prodCusto').value = '';
     document.getElementById('prodEstoque').value = '0';
     document.getElementById('prodDestaque').checked = false;
+    document.getElementById('prodPersonalizacao').value = 'nenhuma';
+    document.getElementById('prodGravacaoPreco').value = '20.00';
     document.getElementById('prodFoto').value = '';
     document.getElementById('imgPreview').removeAttribute('src');
     document.getElementById('imgPreview').style.display = 'none';
@@ -402,12 +406,17 @@ document.getElementById('btnSalvarProduto').addEventListener('click', async () =
         statusProduto('Informe um preço de venda maior que zero.');
         return;
     }
+    const gravacaoPreco = Number(document.getElementById('prodGravacaoPreco').value);
+    if (!Number.isFinite(gravacaoPreco) || gravacaoPreco < 0) {
+        statusProduto('Informe o valor da gravação (zero ou mais).');
+        return;
+    }
     salvandoProduto = true;
     bloquearEditor(true);
     statusProduto('Salvando produto…');
     const editando = Boolean(produtoEmEdicao);
     try {
-        const dados = { descricao, custo, estoque, embalagem: 9, categoria: document.getElementById('prodCategoria').value || 'itens', precoSugerido, precoFinal, destaque: document.getElementById('prodDestaque').checked, updatedAt: new Date() };
+        const dados = { descricao, custo, estoque, embalagem: 9, categoria: document.getElementById('prodCategoria').value || 'itens', precoSugerido, precoFinal, destaque: document.getElementById('prodDestaque').checked, personalizacao: document.getElementById('prodPersonalizacao').value, gravacaoPreco, updatedAt: new Date() };
         // An unchanged photo is omitted from the update so the saved photo stays intact.
         if (fotoEmEdicao !== null) dados.foto = fotoEmEdicao;
         if (editando) {
@@ -481,6 +490,8 @@ window.editarProduto = (id) => {
     const estEl = document.getElementById('prodEstoque');
     if (estEl) estEl.value = String(parseInt(produto.estoque ?? 0, 10) || 0);
     document.getElementById('prodDestaque').checked = !!produto.destaque;
+    document.getElementById('prodPersonalizacao').value = produto.personalizacao || 'nenhuma';
+    document.getElementById('prodGravacaoPreco').value = Number(produto.gravacaoPreco ?? 20).toFixed(2);
     precoFinalEditadoManualmente = true;
     if (produto.foto) {
         document.getElementById('imgPreview').src = produto.foto;
@@ -529,3 +540,138 @@ document.getElementById('itemNome')?.addEventListener('input', () => {
 
 // PWA
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw-admin.js', { scope: '/admin/' }).catch(() => {});
+
+
+// ===== Personalização / impressão individual =====
+function descPers(i) {
+    const g = i.personalizacao; if (!g) return '';
+    const partes = [];
+    if (g.tamanho) partes.push('Nº da aliança: ' + escapeHtml(g.tamanho));
+    if (g.texto) partes.push('Gravar: “' + escapeHtml(g.texto) + '”');
+    return partes.length ? `<small style="display:block;color:#a05a00;font-weight:700">✍️ ${partes.join(' • ')}</small>` : '';
+}
+
+window.imprimirPedido = (id) => {
+    const p = pedidosCache.find(x => x.id === id); if (!p) return;
+    const brl = v => 'R$ ' + Number(v || 0).toFixed(2).replace('.', ',');
+    const e = p.entrega || {};
+    const pagto = { pix: 'Pix', cartao: 'Cartão de crédito' }[p.pagamento] || p.pagamento || '-';
+    const endereco = e.rua ? `${e.rua}, ${e.numero || ''} ${e.complemento || ''} — ${e.bairro || ''}, ${e.cidade || ''}/${e.uf || ''} — CEP ${e.cep || ''}` : '';
+    const linhas = (p.itens || []).map(i => {
+        const g = i.personalizacao, partes = [];
+        if (g?.tamanho) partes.push('Nº da aliança: <b>' + escapeHtml(g.tamanho) + '</b>');
+        if (g?.texto) partes.push('Gravar: <b>“' + escapeHtml(g.texto) + '”</b>');
+        const box = partes.length ? `<div class="grav">✍️ GRAVAÇÃO — ${partes.join(' &nbsp;•&nbsp; ')}</div>` : '';
+        const unit = i.valor ?? (Number(i.total) / (i.qtd || 1));
+        return `<tr><td>${escapeHtml(i.nome)}${box}</td><td class="c">${i.qtd}</td><td class="r">${brl(unit)}</td><td class="r">${brl(i.total)}</td></tr>`;
+    }).join('');
+    const logo = new URL('../Imagens/venusjoiaslogo.jpeg', location.href).href;
+    const html = `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>Pedido</title><style>
+        @page{margin:14mm}*{box-sizing:border-box}body{font:13px/1.5 Arial,Helvetica,sans-serif;color:#1f1f1f;margin:0}
+        header{display:flex;align-items:center;gap:14px;border-bottom:2px solid #1f1f1f;padding-bottom:10px;margin-bottom:14px}
+        header img{height:64px}header h1{margin:0;font-size:20px;letter-spacing:.08em}header small{display:block;color:#666}
+        h2{font-size:13px;text-transform:uppercase;letter-spacing:.06em;margin:16px 0 6px;border-bottom:1px solid #ccc;padding-bottom:3px}
+        table{width:100%;border-collapse:collapse}th{text-align:left;font-size:11px;text-transform:uppercase;border-bottom:1px solid #1f1f1f;padding:6px 4px}
+        td{padding:7px 4px;border-bottom:1px solid #ddd;vertical-align:top}.c{text-align:center}.r{text-align:right;white-space:nowrap}
+        .grav{margin-top:5px;padding:5px 8px;border:1.5px solid #1f1f1f;border-radius:4px;font-size:13px;background:#f4f0e8}
+        .tot{margin-left:auto;width:260px;margin-top:10px}.tot div{display:flex;justify-content:space-between;padding:2px 0}
+        .tot .g{font-size:16px;font-weight:700;border-top:2px solid #1f1f1f;margin-top:4px;padding-top:6px}
+        .meta{display:grid;grid-template-columns:1fr 1fr;gap:4px 24px}
+    </style></head><body>
+        <header><img src="${logo}" alt=""><div><h1>VÊNUS JOIAS</h1><small>Pedido • ${escapeHtml(p.data || '')} • #${escapeHtml(String(p.id).slice(0, 6).toUpperCase())}</small></div></header>
+        <h2>Cliente</h2>
+        <div class="meta"><div><b>Nome:</b> ${escapeHtml(p.cliente)}</div><div><b>Telefone:</b> ${escapeHtml(p.telefone || '-')}</div></div>
+        <h2>Itens</h2>
+        <table><thead><tr><th>Item</th><th class="c">Qtd</th><th class="r">Unit.</th><th class="r">Total</th></tr></thead><tbody>${linhas}</tbody></table>
+        <div class="tot">
+            ${p.subtotal !== undefined ? `<div><span>Subtotal</span><span>${brl(p.subtotal)}</span></div>` : ''}
+            ${p.desconto ? `<div><span>Desconto Pix</span><span>− ${brl(p.desconto)}</span></div>` : ''}
+            ${p.frete ? `<div><span>Frete</span><span>${brl(p.frete)}</span></div>` : ''}
+            <div class="g"><span>Total</span><span>${brl(p.totalGeral)}</span></div>
+        </div>
+        <h2>Entrega e pagamento</h2>
+        <div class="meta">
+            <div><b>Entrega:</b> ${escapeHtml(e.tipo === 'retirada' ? 'Retirada' : (e.servicoNome || e.tipo || '-'))}${e.prazo ? ' (até ' + escapeHtml(e.prazo) + ' dias úteis)' : ''}</div>
+            <div><b>Pagamento:</b> ${escapeHtml(pagto)}${p.status ? ' • Status: ' + escapeHtml(p.status) : ''}</div>
+        </div>
+        ${endereco ? `<div style="margin-top:4px"><b>Endereço:</b> ${escapeHtml(endereco)}</div>` : ''}
+        ${p.obs ? `<div style="margin-top:4px"><b>Obs.:</b> ${escapeHtml(p.obs)}</div>` : ''}
+    </body></html>`;
+    const f = document.createElement('iframe');
+    f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
+    document.body.appendChild(f);
+    f.contentDocument.open(); f.contentDocument.write(html); f.contentDocument.close();
+    const tituloAntigo = document.title;
+    document.title = `Pedido ${p.cliente} ${p.data || ''}`.trim();     // nome sugerido do PDF
+    const limpar = () => { document.title = tituloAntigo; setTimeout(() => f.remove(), 500); };
+    const imprimir = () => { f.contentWindow.focus(); f.contentWindow.addEventListener('afterprint', limpar); f.contentWindow.print(); };
+    const img = f.contentDocument.querySelector('img');
+    if (img && !img.complete) { img.onload = img.onerror = imprimir; } else { imprimir(); }
+};
+
+// ===== Dashboard =====
+function renderDashboard() {
+    const box = document.getElementById('dashboard'); if (!box) return;
+    const brl = v => 'R$ ' + Number(v || 0).toFixed(2).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+    const per = document.getElementById('dashPeriodo')?.value || 'tudo';
+    const h = new Date(), ano = String(h.getFullYear()), mesAtual = ano + '-' + String(h.getMonth() + 1).padStart(2, '0');
+    const dentro = p => { const d = String(p.data || ''); return per === 'tudo' || (per === 'ano' && d.startsWith(ano)) || (per === 'mes' && d.startsWith(mesAtual)); };
+    // Venda válida: pedido do site só depois de pago; pedido manual conta, exceto cancelado
+    const valida = p => p.origem === 'site' ? ['pago', 'enviado', 'entregue'].includes(p.status) : p.status !== 'cancelado';
+    const receita = p => Math.max(0, Number(p.totalGeral || 0) - Number(p.frete || 0));   // frete não é faturamento
+    const vendas = pedidosCache.filter(p => valida(p) && dentro(p));
+    const aguardando = pedidosCache.filter(p => p.origem === 'site' && p.status === 'novo').length;
+
+    const meses = {}, prod = {}, cats = {};
+    let fat = 0, itensVendidos = 0, gravacoes = 0, qtdGrav = 0, pro = 0, semCusto = 0;
+    vendas.forEach(p => {
+        const r = receita(p); fat += r;
+        const ym = String(p.data || '').slice(0, 7);
+        if (/^\d{4}-\d{2}$/.test(ym)) { meses[ym] ||= { fat: 0, n: 0, pro: 0 }; meses[ym].fat += r; meses[ym].n++; }
+        (p.itens || []).forEach(i => {
+            const nome = String(i.nome || 'Item'), q = Number(i.qtd) || 0, t = Number(i.total) || 0;
+            itensVendidos += q;
+            prod[nome] ||= { q: 0, t: 0 }; prod[nome].q += q; prod[nome].t += t;
+            const pr = produtosCache.find(x => x.id === i.produtoId) || produtosCache.find(x => (x.descricao || '').trim().toLowerCase() === nome.trim().toLowerCase());
+            const c = categoriaNome(pr?.categoria || 'itens');
+            cats[c] ||= { q: 0, t: 0 }; cats[c].q += q; cats[c].t += t;
+            // Pró-labore = degrau de 20% de lucro da fórmula de preço: ((custo × 1,20 + 9) × 1,10) × 0,20 por peça
+            const custo = Number(pr?.custo);
+            if (custo > 0) { const lp = ((custo * 1.2 + 9) * 1.1) * 0.20 * q; pro += lp; if (meses[ym]) meses[ym].pro += lp; }
+            else semCusto += q;
+            if (i.gravacaoValor) { gravacoes += Number(i.gravacaoValor) * q; qtdGrav += q; }
+        });
+    });
+
+    // série mensal (últimos 12 meses do período, incluindo meses sem venda)
+    const chaves = Object.keys(meses).sort(); const serie = [];
+    if (chaves.length) {
+        let [y, m] = chaves[0].split('-').map(Number); const [y2, m2] = chaves[chaves.length - 1].split('-').map(Number);
+        while (y < y2 || (y === y2 && m <= m2)) { const k = y + '-' + String(m).padStart(2, '0'); serie.push([k, meses[k] || { fat: 0, n: 0, pro: 0 }]); if (++m > 12) { m = 1; y++; } }
+    }
+    const ultimos = serie.slice(-12), maxFat = Math.max(1, ...ultimos.map(([, v]) => v.fat));
+    const melhor = chaves.length ? chaves.reduce((a, b) => meses[b].fat > meses[a].fat ? b : a) : null;
+    const nomeMes = (k, longo) => { const [y, m] = k.split('-').map(Number); return new Date(y, m - 1, 1).toLocaleDateString('pt-BR', longo ? { month: 'long', year: 'numeric' } : { month: 'short', year: '2-digit' }); };
+    const linhas = (obj, n) => Object.entries(obj).sort((a, b) => b[1].q - a[1].q || b[1].t - a[1].t).slice(0, n)
+        .map(([nome, v], idx) => `<tr><td>${idx + 1}. ${escapeHtml(nome)}</td><td class="n">${v.q}</td><td class="n">${brl(v.t)}</td></tr>`).join('');
+
+    box.innerHTML = `
+        <div class="dash-kpis">
+            <div class="kpi"><small>Faturamento</small><strong>${brl(fat)}</strong><em>sem frete</em></div>
+            <div class="kpi"><small>Pedidos</small><strong>${vendas.length}</strong><em>${aguardando ? aguardando + ' aguardando pagamento' : 'nenhum aguardando pagamento'}</em></div>
+            <div class="kpi"><small>Ticket médio</small><strong>${brl(vendas.length ? fat / vendas.length : 0)}</strong></div>
+            <div class="kpi"><small>Peças vendidas</small><strong>${itensVendidos}</strong></div>
+            <div class="kpi"><small>Melhor mês</small><strong style="text-transform:capitalize">${melhor ? nomeMes(melhor, true) : '—'}</strong><em>${melhor ? brl(meses[melhor].fat) : ''}</em></div>
+            <div class="kpi" style="background:#e8f6ec"><small>Pró-labore (lucro 20%)</small><strong>${brl(pro)}</strong><em>${serie.length ? 'média ' + brl(pro / serie.length) + ' por mês' : ''}</em></div>
+            <div class="kpi" style="background:#e8f6ec"><small>Pró-labore do mês atual</small><strong>${brl(meses[mesAtual]?.pro || 0)}</strong><em>${nomeMes(mesAtual, true)}</em></div>
+            ${qtdGrav ? `<div class="kpi"><small>Gravações</small><strong>${qtdGrav}</strong><em>${brl(gravacoes)} cobrados</em></div>` : ''}
+        </div>
+        <div class="dash-grid">
+            <div class="dash-box"><h4>Faturamento por mês</h4>${ultimos.length ? `<div class="dash-bars">${ultimos.map(([k, v]) => `<div class="bar ${k === melhor ? 'best' : ''}" title="${nomeMes(k, true)}: ${brl(v.fat)} (${v.n} pedidos)"><span class="bv">${Math.round(v.fat)}</span><div class="bf" style="height:${Math.max(1, v.fat / maxFat * 100)}%"></div><span class="bl">${nomeMes(k)}</span></div>`).join('')}</div>` : '<p class="vazio">Sem vendas no período.</p>'}</div>
+            <div class="dash-box"><h4>Pró-labore por mês</h4>${ultimos.length ? `<table><thead><tr><th>Mês</th><th class="n">Pedidos</th><th class="n">Faturamento</th><th class="n">Pró-labore</th></tr></thead><tbody>${[...ultimos].reverse().map(([k, v]) => `<tr><td style="text-transform:capitalize">${nomeMes(k)}</td><td class="n">${v.n}</td><td class="n">${brl(v.fat)}</td><td class="n"><strong>${brl(v.pro)}</strong></td></tr>`).join('')}</tbody></table>` : '<p class="vazio">Sem vendas no período.</p>'}</div>
+            <div class="dash-box"><h4>Mais vendidos</h4>${Object.keys(prod).length ? `<table><thead><tr><th>Produto</th><th class="n">Qtd</th><th class="n">Total</th></tr></thead><tbody>${linhas(prod, 10)}</tbody></table>` : '<p class="vazio">Sem vendas no período.</p>'}</div>
+            <div class="dash-box"><h4>Por categoria</h4>${Object.keys(cats).length ? `<table><thead><tr><th>Categoria</th><th class="n">Qtd</th><th class="n">Total</th></tr></thead><tbody>${linhas(cats, 10)}</tbody></table>` : '<p class="vazio">Sem vendas no período.</p>'}</div>
+        </div>
+        <p class="dash-nota"><strong>Pró-labore</strong> = lucro de 20% da sua fórmula de preço, somado por peça vendida: (custo × 1,20 + R$ 9,00) × 1,10 × 0,20. É o valor previsto pela fórmula: não considera desconto no Pix nem preço final ajustado à mão, e a gravação fica de fora.${semCusto ? ` <strong>${semCusto} peça(s) sem custo cadastrado</strong> (produto excluído ou lançamento manual sem produto) ficaram fora do cálculo.` : ''}<br>Contam como venda: pedidos do site já <strong>pagos</strong> (pago, enviado ou entregue) e pedidos lançados aqui no painel (exceto cancelados). O faturamento não inclui frete; os totais por produto e categoria incluem gravação.</p>`;
+}
+document.getElementById('dashPeriodo')?.addEventListener('change', renderDashboard);

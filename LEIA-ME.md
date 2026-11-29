@@ -24,3 +24,16 @@ Fluxo: cliente escolhe Pix ou cartão → pedido é salvo → site abre o Checko
 1. Melhor Envio → *Integrações → Área do desenvolvedor* → crie um app e gere um **token** (sandbox em sandbox.melhorenvio.com.br; produção em melhorenvio.com.br). Marque o escopo de **cálculo de fretes** (shipping-calculate).
 2. Vercel: crie `MELHORENVIO_TOKEN`, `MELHORENVIO_ENV` (`sandbox` ou `producao`), `CEP_ORIGEM`, `CONTATO_EMAIL` e, se quiser, `PACOTE_*` (padrão 16×11×2 cm, 100 g). Faça novo deploy e confira em `/api/status`.
 3. A cliente digita o CEP → vê PAC/SEDEX com preço e prazo. O servidor recalcula o frete na hora do pagamento. Frete grátis acima do valor configurado vale para a opção mais barata.
+
+## Personalização (pulseiras e alianças)
+- No painel → Produtos, escolha **Personalização**: *Gravação de nome* (pulseiras etc.) ou *Aliança* (número obrigatório + gravação opcional).
+- **Valor da gravação** (padrão R$ 20,00) é por produto e pode ser alterado a qualquer momento. O servidor sempre usa o valor do catálogo.
+- Na loja, o produto personalizável abre a janela de detalhes com os campos. Cada peça personalizada vai para a sacola em uma linha própria (para casais: adicione cada aliança separadamente).
+- O pedido, o aviso e o PDF mostram a gravação em destaque para o gravador.
+
+## Avisos de pedido novo e pedido pago
+Ative um ou mais canais na Vercel (variáveis em `.env.example`): **Telegram** (grátis), **e-mail via Resend** ou **WhatsApp via CallMeBot** (não oficial, só para o seu número). Depois de um novo deploy, confira o campo `AVISOS` em `/api/status`. Para testar: defina `NOTIFY_TEST_KEY` e abra `/api/status?testar=SEU_VALOR`.
+
+## Painel: impressão e dashboard
+- **Imprimir / PDF** gera uma folha só do pedido escolhido (logo, itens, gravação, endereço, pagamento).
+- **Dashboard**: faturamento (sem frete), pedidos, ticket médio, peças vendidas, melhor mês, mais vendidos e categorias. Conta pedido do site só depois de pago.

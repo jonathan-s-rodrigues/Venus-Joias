@@ -50,7 +50,7 @@ const card = p => {
     <div class="product-info"><div>
       <div class="product-title">${esc(p.nome)}</div>
       <div class="product-meta"><div class="product-cat">${esc(catLabel(p.categoria))}</div><div class="product-price">${BRL.format(p.preco)}</div></div>
-      <div class="product-sub">ou ${C.PARCELAS_MAX}x de ${BRL.format(p.preco / C.PARCELAS_MAX)}</div></div>
+      <div class="product-sub">ou ${C.PARCELAS_MAX}x de ${BRL.format(p.preco / C.PARCELAS_MAX)}</div>${p.personalizacao !== 'nenhuma' ? '<div class="product-sub">✍️ Personalizável</div>' : ''}</div>
       <button class="btn-add" ${ok ? `data-add="${p.id}"` : 'disabled'}>${ok ? 'Adicionar à sacola' : 'Indisponível'}</button></div></article>`;
 };
 
@@ -89,32 +89,59 @@ function openPdp(id) {
   $('pdpParc').textContent = `ou ${C.PARCELAS_MAX}x de ${BRL.format(p.preco / C.PARCELAS_MAX)} no cartão`;
   $('pdpPix').textContent = C.DESCONTO_PIX ? `${BRL.format(p.preco * (1 - C.DESCONTO_PIX))} no Pix (${Math.round(C.DESCONTO_PIX * 100)}% off)` : '';
   $('pdpEstoque').innerHTML = p.estoque > 0 ? `<span class="stock-badge">Em estoque: ${p.estoque}</span>` : '<span class="stock-badge out">Esgotado</span>';
-  $('pdpAdd').disabled = p.estoque <= 0; $('pdpQtd').textContent = 1; $('pdp').classList.add('open');
+  $('pdpAdd').disabled = p.estoque <= 0; $('pdpQtd').textContent = 1;
+  const pers = p.personalizacao !== 'nenhuma';
+  $('pdpPers').hidden = !pers; $('pdpQtyBox').hidden = pers;      // peça personalizada: 1 por vez
+  $('pdpTamBox').hidden = p.personalizacao !== 'alianca'; $('pdpGravBox').hidden = true;
+  $('pdpGravar').checked = false; $('pdpTamanho').value = ''; $('pdpGravTexto').value = ''; $('pdpPersErro').textContent = '';
+  $('pdpGravPreco').textContent = `(+ ${BRL.format(p.gravacaoPreco)})`;
+  $('pdp').classList.add('open');
 }
 $('pdpMais').onclick = () => { const p = PRODUCTS.find(x => x.id === pdpId); if (p && pdpQtd < p.estoque) $('pdpQtd').textContent = ++pdpQtd; };
 $('pdpMenos').onclick = () => { if (pdpQtd > 1) $('pdpQtd').textContent = --pdpQtd; };
-$('pdpAdd').onclick = () => { addToCart(pdpId, pdpQtd); $('pdp').classList.remove('open'); };
+$('pdpGravar').onchange = () => { $('pdpGravBox').hidden = !$('pdpGravar').checked; };
+$('pdpAdd').onclick = () => {
+  const p = PRODUCTS.find(x => x.id === pdpId); if (!p) return;
+  let grav = null;
+  if (p.personalizacao !== 'nenhuma') {
+    const e = m => { $('pdpPersErro').textContent = m; };
+    const tam = $('pdpTamanho').value.trim(), gravar = $('pdpGravar').checked, texto = $('pdpGravTexto').value.trim();
+    if (p.personalizacao === 'alianca' && !/^\d{1,2}$/.test(tam)) return e('Informe o número da aliança (somente números).');
+    if (gravar && texto.length < 2) return e('Digite o texto que será gravado.');
+    if (p.personalizacao === 'alianca' || gravar) grav = { tamanho: p.personalizacao === 'alianca' ? tam : '', texto: gravar ? texto : '' };
+  }
+  addToCart(pdpId, grav ? 1 : pdpQtd, grav); $('pdp').classList.remove('open');
+};
 $('pdpClose').onclick = () => $('pdp').classList.remove('open');
 $('pdp').onclick = e => { if (e.target === $('pdp')) $('pdp').classList.remove('open'); };
 
 /* ---------- Sacola ---------- */
-function addToCart(id, q = 1) {
+const qtdNoCarrinho = id => [...cart.values()].filter(c => c.id === id).reduce((n, c) => n + c.qtd, 0);
+function addToCart(id, q = 1, grav = null) {
   const p = PRODUCTS.find(x => x.id === id); if (!p || p.estoque <= 0) return;
-  const cur = cart.get(id)?.qtd || 0, qtd = Math.min(cur + q, p.estoque);
-  if (cur + q > p.estoque) toast(`Só temos ${p.estoque} em estoque`);
-  cart.set(id, { id, qtd }); save(); renderCart(); view('cart'); openCart();
+  const tem = qtdNoCarrinho(id);
+  if (tem + q > p.estoque) { toast(`Só temos ${p.estoque} em estoque`); q = p.estoque - tem; if (q <= 0) return; }
+  if (grav) { const key = id + '#' + Math.random().toString(36).slice(2, 8); cart.set(key, { key, id, qtd: 1, grav }); }
+  else { const cur = cart.get(id); cart.set(id, { key: id, id, qtd: (cur?.qtd || 0) + q, grav: null }); }
+  save(); renderCart(); view('cart'); openCart();
 }
-const items = () => [...cart.values()].map(c => { const p = PRODUCTS.find(x => x.id === c.id); return p && { ...p, qtd: Math.min(c.qtd, p.estoque) }; }).filter(i => i && i.qtd > 0);
-const subtotal = () => Math.round(items().reduce((s, i) => s + Math.round(i.preco * 100) * i.qtd, 0)) / 100;
+const items = () => [...cart.entries()].map(([key, c]) => {
+  const p = PRODUCTS.find(x => x.id === c.id); if (!p) return null;
+  const grav = c.grav && (c.grav.texto || c.grav.tamanho) ? c.grav : null;
+  const gravPreco = grav?.texto ? p.gravacaoPreco : 0;
+  return { ...p, key, qtd: Math.min(c.qtd, p.estoque), grav, gravPreco, precoUnit: Math.round((p.preco + gravPreco) * 100) / 100 };
+}).filter(i => i && i.qtd > 0);
+const subtotal = () => Math.round(items().reduce((s, i) => s + Math.round(i.precoUnit * 100) * i.qtd, 0)) / 100;
+const persTxt = i => i.grav ? `<span class="cart-pers">✍️ ${[i.grav.tamanho && 'Nº ' + esc(i.grav.tamanho), i.grav.texto && `Gravar: “${esc(i.grav.texto)}” (+${BRL.format(i.gravPreco)})`].filter(Boolean).join(' • ')}</span>` : '';
 
 function renderCart() {
   const its = items(), count = its.reduce((s, i) => s + i.qtd, 0);
   $('cart-count').textContent = count; $('cart-total').textContent = BRL.format(subtotal()); $('goCheckout').disabled = !its.length;
   $('cart-items').innerHTML = its.length ? its.map(i => `
     <div class="cart-item"><div style="display:flex;gap:12px"><img class="cart-thumb" src="${i.imagem || ''}" alt="">
-      <div><strong>${esc(i.nome)}</strong><small>${BRL.format(i.preco)}</small>
-        <div style="margin-top:8px" class="qty-controls"><button class="qty-btn" data-dec="${i.id}">−</button><strong>${i.qtd}</strong><button class="qty-btn" data-inc="${i.id}" ${i.qtd >= i.estoque ? 'disabled' : ''}>+</button></div></div></div>
-      <div style="display:grid;gap:10px;justify-items:end;align-content:start"><strong>${BRL.format(i.qtd * i.preco)}</strong><button class="remove-btn" data-rm="${i.id}">Remover</button></div></div>`).join('')
+      <div><strong>${esc(i.nome)}</strong><small>${BRL.format(i.precoUnit)}</small>${persTxt(i)}
+        ${i.grav ? '' : `<div style="margin-top:8px" class="qty-controls"><button class="qty-btn" data-dec="${i.key}">−</button><strong>${i.qtd}</strong><button class="qty-btn" data-inc="${i.key}" ${qtdNoCarrinho(i.id) >= i.estoque ? 'disabled' : ''}>+</button></div>`}</div></div>
+      <div style="display:grid;gap:10px;justify-items:end;align-content:start"><strong>${BRL.format(i.qtd * i.precoUnit)}</strong><button class="remove-btn" data-rm="${i.key}">Remover</button></div></div>`).join('')
     : '<div class="muted" style="padding:18px;border:1px dashed var(--border);border-radius:16px">Sua sacola está vazia. Escolha uma joia para continuar.</div>';
 }
 const view = v => { $('viewCart').hidden = v !== 'cart'; $('viewCheckout').hidden = v !== 'checkout'; $('viewOk').hidden = v !== 'ok'; $('cartTitle').textContent = v === 'checkout' ? 'Finalizar pedido' : v === 'ok' ? 'Pedido enviado' : 'Sua Sacola'; };
@@ -150,7 +177,7 @@ async function cotarFrete() {
   const cep = $('coCep').value.replace(/\D/g, ''); if (cep.length !== 8) return;
   const box = $('freteOpcoes'); box.innerHTML = '<small class="muted">Calculando frete…</small>'; freteSel = null; renderTotals();
   try {
-    const r = await fetch('/api/frete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cep, itens: items().map(i => ({ produtoId: i.id, qtd: i.qtd })) }) });
+    const r = await fetch('/api/frete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cep, itens: items().map(i => ({ produtoId: i.id, qtd: i.qtd, personalizacao: i.grav })) }) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok || !j.opcoes) throw new Error(j.erro || 'Não foi possível calcular o frete agora.');
     freteOpts = j.opcoes; freteSel = freteOpts[0];
@@ -161,7 +188,7 @@ async function cotarFrete() {
 
 function summaryText(o) {
   const L = ['*Vênus Joias — Novo pedido*', '', `*Cliente:* ${o.cliente}`, `*WhatsApp:* ${o.telefone}`, ''];
-  o.itens.forEach(i => L.push(`• ${i.qtd}x ${i.nome} — ${BRL.format(i.total)}`));
+  o.itens.forEach(i => { L.push(`• ${i.qtd}x ${i.nome} — ${BRL.format(i.total)}`); if (i.personalizacao) L.push(`   ✍️ ${[i.personalizacao.tamanho && 'Nº aliança: ' + i.personalizacao.tamanho, i.personalizacao.texto && 'Gravar: "' + i.personalizacao.texto + '"'].filter(Boolean).join(' • ')}`); });
   L.push('', `Subtotal: ${BRL.format(o.subtotal)}`);
   if (o.desconto) L.push(`Desconto Pix: − ${BRL.format(o.desconto)}`);
   L.push(`Frete: ${BRL.format(o.frete)}`, `*Total:* ${BRL.format(o.totalGeral)}`, '');
@@ -187,7 +214,7 @@ $('viewCheckout').addEventListener('submit', async ev => {
   const d = new Date(), data = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   const order = {
     cliente: nome, telefone: $('coFone').value.trim(), data, origem: 'site', status: 'novo', pagamento: t.pag, entrega: end, obs: $('coObs').value.trim(),
-    itens: its.map(i => ({ produtoId: i.id, nome: i.nome, valor: i.preco, qtd: i.qtd, total: Math.round(i.preco * 100) * i.qtd / 100 })),
+    itens: its.map(i => ({ produtoId: i.id, nome: i.nome, valor: i.precoUnit, qtd: i.qtd, total: Math.round(i.precoUnit * 100) * i.qtd / 100, personalizacao: i.grav || null, gravacaoValor: i.gravPreco })),
     subtotal: t.sub, desconto: t.desc, frete: t.frete, totalGeral: t.total, createdAt: new Date()
   };
   const btn = $('btnPedido'); btn.disabled = true; btn.textContent = 'Enviando…';
@@ -221,11 +248,11 @@ $('okFechar').onclick = () => { closeCart(); view('cart'); };
 /* ---------- Eventos ---------- */
 document.addEventListener('click', e => {
   const t = e.target;
-  const add = t.closest('[data-add]'); if (add) { e.stopPropagation(); return addToCart(add.dataset.add); }
+  const add = t.closest('[data-add]'); if (add) { e.stopPropagation(); const pr = PRODUCTS.find(x => x.id === add.dataset.add); return pr && pr.personalizacao !== 'nenhuma' ? openPdp(pr.id) : addToCart(add.dataset.add); }
   const open = t.closest('[data-open]'); if (open) return openPdp(open.dataset.open);
   const c = t.closest('[data-cat]'); if (c) { cat = c.dataset.cat; renderFilters(); renderCatalog(); $('mobile-menu-modal').classList.remove('open'); return; }
-  const inc = t.closest('[data-inc]'); if (inc) { const i = cart.get(inc.dataset.inc); i.qtd++; save(); return renderCart(); }
-  const dec = t.closest('[data-dec]'); if (dec) { const i = cart.get(dec.dataset.dec); if (--i.qtd <= 0) cart.delete(i.id); save(); return renderCart(); }
+  const inc = t.closest('[data-inc]'); if (inc) { const i = cart.get(inc.dataset.inc), pr = i && PRODUCTS.find(x => x.id === i.id); if (i && pr && qtdNoCarrinho(i.id) < pr.estoque) { i.qtd++; save(); } return renderCart(); }
+  const dec = t.closest('[data-dec]'); if (dec) { const i = cart.get(dec.dataset.dec); if (i && --i.qtd <= 0) cart.delete(dec.dataset.dec); save(); return renderCart(); }
   const rm = t.closest('[data-rm]'); if (rm) { cart.delete(rm.dataset.rm); save(); return renderCart(); }
   const row = t.closest('[data-row]'); if (row) $('destaquesTrack').scrollBy({ left: row.dataset.row * 260, behavior: 'smooth' });
 });
@@ -255,7 +282,7 @@ async function load() {
   try {
     const snap = await getDocs(collection(db, 'produtos'));
     PRODUCTS = snap.docs.map(d => { const x = d.data() || {}; const preco = Number(x.precoFinal ?? 0);
-      return { id: d.id, nome: String(x.descricao || 'Produto').trim(), preco: isFinite(preco) ? preco : 0, categoria: normCat(x.categoria), imagem: x.foto || '', estoque: parseInt(x.estoque ?? 0, 10) || 0, destaque: !!x.destaque, created: x.createdAt?.toMillis?.() || 0 }; })
+      return { id: d.id, nome: String(x.descricao || 'Produto').trim(), preco: isFinite(preco) ? preco : 0, categoria: normCat(x.categoria), imagem: x.foto || '', estoque: parseInt(x.estoque ?? 0, 10) || 0, destaque: !!x.destaque, personalizacao: ['nome', 'alianca'].includes(x.personalizacao) ? x.personalizacao : 'nenhuma', gravacaoPreco: Number.isFinite(Number(x.gravacaoPreco ?? 20)) ? Number(x.gravacaoPreco ?? 20) : 20, created: x.createdAt?.toMillis?.() || 0 }; })
       .filter(p => p.preco > 0);
     renderHero(); renderDestaques(); renderFilters(); renderCatalog(); renderCart();
   } catch (e) {
