@@ -213,7 +213,7 @@ $('viewCheckout').addEventListener('submit', async ev => {
   if (t.ent === 'frete') { if (!freteSel) return erro('Informe o CEP e escolha o frete.'); end.servicoId = freteSel.id; end.servicoNome = freteSel.nome; end.prazo = freteSel.prazo ?? null; }
   const d = new Date(), data = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   const order = {
-    cliente: nome, telefone: $('coFone').value.trim(), data, origem: 'site', status: 'novo', pagamento: t.pag, entrega: end, obs: $('coObs').value.trim(),
+    cliente: nome, telefone: $('coFone').value.trim(), data, uid: auth.currentUser?.uid ?? null, origem: 'site', status: 'novo', pagamento: t.pag, entrega: end, obs: $('coObs').value.trim(),
     itens: its.map(i => ({ produtoId: i.id, nome: i.nome, valor: i.precoUnit, qtd: i.qtd, total: Math.round(i.precoUnit * 100) * i.qtd / 100, personalizacao: i.grav || null, gravacaoValor: i.gravPreco })),
     subtotal: t.sub, desconto: t.desc, frete: t.frete, totalGeral: t.total, createdAt: new Date()
   };

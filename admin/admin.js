@@ -4,6 +4,8 @@ import { signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https:/
 import { db, auth } from '../js/firebase.js';
 const pedidosRef = collection(db, "pedidos");
 const produtosRef = collection(db, "produtos");
+const ADMINS = ['jonathansantos8b@gmail.com'];
+const ehAdmin = u => !!u && !u.isAnonymous && ADMINS.includes(String(u.email).toLowerCase());
 
 let itensTemporarios = [];
 let pedidosCache = [];
@@ -163,11 +165,15 @@ onAuthStateChanged(auth, (user) => {
         return;
     }
 
-    if (user && !user.isAnonymous) {
+    if (ehAdmin(user)) {
         overlay.style.display = 'none';
         btnSair.style.display = 'inline-block';
         carregarPedidosCloud();
         carregarProdutosCloud();
+    } else if (user && !user.isAnonymous) {
+        signOut(auth);
+        document.getElementById('login-erro').style.display = 'block';
+        document.getElementById('login-erro').innerText = 'Esta conta não tem acesso ao painel.';
     } else {
         overlay.style.display = 'flex';
         btnSair.style.display = 'none';
