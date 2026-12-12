@@ -2,6 +2,7 @@ import { db, auth } from './firebase.js';
 import { collection, getDocs, addDoc } from "https://www.gstatic.com/firebasejs/9.22.1/firebase-firestore.js";
 import { signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/9.22.1/firebase-auth.js";
 import { CONFIG as C } from './config.js';
+import { truckStart } from './truck.js';
 
 const $ = id => document.getElementById(id) || (console.warn('[loja] elemento ausente no HTML:', id), document.createElement('div'));
 const BRL = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -217,21 +218,25 @@ $('viewCheckout').addEventListener('submit', async ev => {
     itens: its.map(i => ({ produtoId: i.id, nome: i.nome, valor: i.precoUnit, qtd: i.qtd, total: Math.round(i.precoUnit * 100) * i.qtd / 100, personalizacao: i.grav || null, gravacaoValor: i.gravPreco })),
     subtotal: t.sub, desconto: t.desc, frete: t.frete, totalGeral: t.total, createdAt: new Date()
   };
-  const btn = $('btnPedido'); btn.disabled = true; btn.textContent = 'Enviando…';
+    const btn = $('btnPedido'); btn.disabled = true; btn.textContent = 'Enviando…';
+  const anim = truckStart(btn);
   let salvo = true, ref = null; try { ref = await addDoc(collection(db, 'pedidos'), order); } catch (e) { salvo = false; console.error(e); }
+  if (!ref) anim.stop();
   // Pix / cartão: segue para o pagamento seguro do Mercado Pago
   if (ref && ['pix', 'cartao'].includes(t.pag)) {
     btn.textContent = 'Abrindo pagamento…';
     try {
-      const r = await fetch('/api/criar-pagamento', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ orderId: ref.id }) });
+      const [r] = await Promise.all([fetch('/api/criar-pagamento', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ orderId: ref.id }) }), anim.min]);
       const j = await r.json().catch(() => ({ erro: `Servidor de pagamento indisponível (código ${r.status}). Confira se o site foi publicado na Vercel com a pasta api/.` }));
       if (!r.ok) console.error('[pagamento]', r.status, j);
-      if (r.ok && j.url) { cart.clear(); save(); location.href = j.url; return; }
+      if (r.ok && j.url) { await anim.success(); cart.clear(); save(); location.href = j.url; return; }
       erro((j.erro || 'Não foi possível abrir o pagamento.') + (j.detalhe ? ` [${j.detalhe}]` : ''));
     } catch (e) { console.error(e); erro('Não foi possível abrir o pagamento.'); }
+    anim.stop();
     btn.disabled = false; btn.textContent = 'Pagar agora';
     $('coErro').textContent += ' Tente novamente em instantes.';
     return;
+  
   }
   btn.disabled = false; btn.textContent = 'Enviar pedido';
   lastOrder = order; cart.clear(); save(); renderCart();

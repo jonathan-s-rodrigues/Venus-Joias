@@ -1,0 +1,46 @@
+/* Animação do caminhão no botão "Pagar agora" — cores do site (grafite/bege/taupe) */
+.tk-hide{display:none!important}
+.tk-scene{position:relative;width:100%;border-radius:16px;background:var(--ink,#1f1f1f);overflow:hidden;color:#fff;box-shadow:0 14px 34px rgba(31,31,31,.22);animation:tk-in .35s ease both}
+@keyframes tk-in{from{opacity:0;transform:scale(.96)}to{opacity:1;transform:none}}
+.tk-scene span{display:block;position:absolute}
+
+/* estrada */
+.tk-road{left:0;right:0;top:50%;height:2px;margin-top:-1px;opacity:0;background:repeating-linear-gradient(90deg,rgba(255,255,255,.4) 0 14px,transparent 14px 30px)}
+/* caixa de presente */
+.tk-box{top:50%;left:6%;width:20px;height:20px;margin-top:-10px;background:#a79b8d;border-radius:3px;z-index:1;opacity:0}
+.tk-box::before,.tk-box::after{content:"";position:absolute;background:#f4f0e8}
+.tk-box::before{left:50%;top:0;bottom:0;width:3px;margin-left:-1.5px}
+.tk-box::after{top:50%;left:0;right:0;height:3px;margin-top:-1.5px}
+/* caminhão (vista de cima, de frente para a direita) */
+.tk-scene .tk-truck{top:50%;left:62%;height:26px;margin-top:-13px;display:flex;z-index:2}
+.tk-scene .tk-trailer{position:relative;display:block;width:64px;height:26px;background:#f4f0e8;border-radius:4px 2px 2px 4px}
+.tk-scene .tk-cab{position:relative;display:block;width:24px;height:22px;margin-top:2px;background:#a79b8d;border-radius:3px 8px 8px 3px}
+.tk-glass{right:3px;top:4px;width:8px;height:14px;background:#1f1f1f;border-radius:2px}
+.tk-light{right:-1px;top:2px;width:4px;height:4px;border-radius:50%;background:#f1e3c4;box-shadow:0 14px 0 #f1e3c4}
+.tk-beam{left:100%;top:50%;width:80px;height:40px;margin-top:-20px;background:linear-gradient(90deg,rgba(241,227,196,.85),transparent);clip-path:polygon(0 30%,100% 0,100% 100%,0 70%);opacity:0}
+/* portas traseiras */
+.tk-door{left:-13px;width:13px;height:2px;background:#f4f0e8;border-radius:2px;transform-origin:100% 50%}
+.tk-door.t{top:0;transform:rotate(-90deg)}
+.tk-door.b{top:calc(100% - 2px);transform:rotate(90deg)}
+/* mensagem final */
+.tk-final{inset:0;display:flex!important;align-items:center;justify-content:center;gap:8px;font-weight:900;opacity:0;transform:translateY(8px);transition:opacity .4s,transform .4s}
+.tk-final svg path{stroke-dasharray:24;stroke-dashoffset:24}
+.tk-end .tk-final{opacity:1;transform:none}
+.tk-end .tk-final svg path{stroke-dashoffset:0;transition:stroke-dashoffset .5s .25s}
+.tk-end .tk-truck,.tk-end .tk-box,.tk-end .tk-road{display:none}
+
+/* linha do tempo: 4,4 s */
+.tk-run .tk-box{animation:tk-box 4.4s both}
+.tk-run .tk-truck{animation:tk-truck 4.4s both}
+.tk-run .tk-door.t{animation:tk-dt 4.4s both}
+.tk-run .tk-door.b{animation:tk-db 4.4s both}
+.tk-run .tk-beam{animation:tk-beam 4.4s both}
+.tk-run .tk-road{animation:tk-road 4.4s linear both,tk-dash .3s linear infinite}
+@keyframes tk-truck{0%,8%{left:62%;animation-timing-function:cubic-bezier(.5,0,.3,1)}30%,62%{left:16%;animation-timing-function:cubic-bezier(.6,0,.9,.4)}100%{left:112%}}
+@keyframes tk-box{0%{opacity:0;transform:scale(.3);left:6%}8%{opacity:1;transform:scale(1);left:6%}40%{left:6%;opacity:1;animation-timing-function:ease-in-out}52%{left:21%;opacity:1}53%,100%{left:21%;opacity:0}}
+@keyframes tk-dt{0%,30%{transform:rotate(-90deg)}38%,55%{transform:rotate(40deg)}62%,100%{transform:rotate(-90deg)}}
+@keyframes tk-db{0%,30%{transform:rotate(90deg)}38%,55%{transform:rotate(-40deg)}62%,100%{transform:rotate(90deg)}}
+@keyframes tk-beam{0%,61%{opacity:0}66%,100%{opacity:1}}
+@keyframes tk-road{0%,58%{opacity:0}64%,92%{opacity:1}100%{opacity:0}}
+@keyframes tk-dash{to{background-position:-30px 0}}
+@media (prefers-reduced-motion:reduce){.tk-scene{animation:none}}
