@@ -213,11 +213,43 @@
         </div>
 
         <!-- Lista de Produtos -->
-        <div class="campo">
-            <label for="filtroCategoria">Filtrar por categoria</label>
-            <select id="filtroCategoria"><option value="">Todas as categorias</option></select>
-            <small>Produtos ordenados por categoria e nome.</small>
-        </div>
+        <div class="grid-form">
+    <div class="campo">
+        <label for="buscaProduto">Buscar</label>
+        <input type="search" id="buscaProduto" placeholder="Nome do produto">
+    </div>
+    <div class="campo">
+        <label for="filtroCategoria">Categoria</label>
+        <select id="filtroCategoria"><option value="">Todas as categorias</option></select>
+    </div>
+    <div class="campo">
+        <label for="ordenarProdutos">Ordenar por (prioridade)</label>
+        <select id="ordenarProdutos">
+            <option value="padrao">Categoria e nome (padrão)</option>
+            <option value="estoque-menor">Menor quantidade em estoque</option>
+            <option value="estoque-maior">Maior quantidade em estoque</option>
+            <option value="preco-maior">Maior preço</option>
+            <option value="preco-menor">Menor preço</option>
+            <option value="margem-maior">Maior margem de lucro</option>
+            <option value="margem-menor">Menor margem de lucro</option>
+            <option value="recentes">Mais recentes</option>
+            <option value="antigos">Mais antigos</option>
+            <option value="az">Nome A–Z</option>
+            <option value="za">Nome Z–A</option>
+            <option value="destaque">Destaques primeiro</option>
+        </select>
+    </div>
+    <div class="campo">
+        <label for="filtroEstoque">Situação do estoque</label>
+        <select id="filtroEstoque">
+            <option value="">Todos</option>
+            <option value="com">Com estoque</option>
+            <option value="baixo">Estoque baixo (1 a 2)</option>
+            <option value="zero">Esgotados</option>
+        </select>
+    </div>
+</div>
+<p id="resumoProdutos" class="dash-nota" style="margin:0 0 14px"></p>
         <div id="listaProdutos" class="lista-produtos">
             <p class="vazio">Carregando produtos...</p>
         </div>

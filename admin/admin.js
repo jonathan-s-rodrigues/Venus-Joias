@@ -235,6 +235,24 @@ function atualizarDatalistProdutos() {
         .join('');
 }
 
+const _est = p => parseInt(p.estoque ?? 0, 10) || 0;
+const _preco = p => Number(p.precoFinal) || 0;
+const _margem = p => { const v = _preco(p); return v > 0 ? (v - (Number(p.custo) || 0)) / v : 0; };
+const _data = p => p.createdAt?.toMillis?.() || 0;
+const ORDENS = {
+    'preco-maior': (a, b) => _preco(b) - _preco(a),
+    'preco-menor': (a, b) => _preco(a) - _preco(b),
+    'estoque-maior': (a, b) => _est(b) - _est(a),
+    'estoque-menor': (a, b) => _est(a) - _est(b),
+    'margem-maior': (a, b) => _margem(b) - _margem(a),
+    'margem-menor': (a, b) => _margem(a) - _margem(b),
+    'recentes': (a, b) => _data(b) - _data(a),
+    'antigos': (a, b) => _data(a) - _data(b),
+    'az': (a, b) => String(a.descricao || '').localeCompare(String(b.descricao || ''), 'pt-BR', { numeric: true }),
+    'za': (a, b) => String(b.descricao || '').localeCompare(String(a.descricao || ''), 'pt-BR', { numeric: true }),
+    'destaque': (a, b) => (b.destaque ? 1 : 0) - (a.destaque ? 1 : 0),
+};
+
 function atualizarListaProdutos() {
     const container = document.getElementById('listaProdutos');
     if (!container) return;
@@ -243,14 +261,25 @@ function atualizarListaProdutos() {
         return;
     }
     const categoria = document.getElementById('filtroCategoria').value;
-    const produtos = produtosCache.filter(p => !categoria || (p.categoria || 'itens') === categoria);
+const busca = (document.getElementById('buscaProduto')?.value || '').trim().toLowerCase();
+const sit = document.getElementById('filtroEstoque')?.value || '';
+const ordem = document.getElementById('ordenarProdutos')?.value || 'padrao';
+let produtos = produtosCache.filter(p =>
+    (!categoria || (p.categoria || 'itens') === categoria) &&
+    (!busca || String(p.descricao || '').toLowerCase().includes(busca)) &&
+    (!sit || (sit === 'com' ? _est(p) > 0 : sit === 'zero' ? _est(p) === 0 : _est(p) >= 1 && _est(p) <= 2)));
+if (ORDENS[ordem]) produtos = [...produtos].sort(ORDENS[ordem]);
+const pecas = produtos.reduce((s, p) => s + _est(p), 0);
+const resumo = document.getElementById('resumoProdutos');
+if (resumo) resumo.textContent = `${produtos.length} produto(s) • ${pecas} peça(s) em estoque`;
+if (!produtos.length) { container.innerHTML = '<p class="vazio">Nenhum produto com esses filtros.</p>'; return; }
     container.innerHTML = produtos.map(produto => `
         <div class="produto-card">
             ${produto.foto ? `<img src="${escapeHtml(produto.foto)}" alt="${escapeHtml(produto.descricao)}" class="produto-foto">` : '<div class="produto-foto" style="display:flex;align-items:center;justify-content:center;color:#ccc;">Sem foto</div>'}
             <div class="produto-descricao">${produto.destaque ? '⭐ ' : ''}${escapeHtml(produto.descricao)}</div>
             <div class="produto-preco">
                 <div style="margin-bottom:5px;">Categoria: <strong>${escapeHtml(categoriaNome(produto.categoria))}</strong></div>
-                <div style="margin-bottom:5px;">Estoque: <strong>${parseInt(produto.estoque ?? 0, 10) || 0}</strong></div>
+                <div style="margin-bottom:5px;">Estoque: <strong style="color:${_est(produto) === 0 ? '#b3261e' : _est(produto) <= 2 ? '#a05a00' : 'inherit'}">${_est(produto)}</strong></div>
                 <div style="margin-bottom:5px;">Custo: <span class="custo">R$ ${Number(produto.custo || 0).toFixed(2)}</span></div>
                 <div style="margin-bottom:5px;">Sugerido: R$ ${Number((produto.precoSugerido ?? produto.precoFinal) || 0).toFixed(2)}</div>
                 <div>Preço final: <span class="final">R$ ${Number(produto.precoFinal || 0).toFixed(2)}</span></div>
@@ -311,6 +340,8 @@ function atualizarFiltroCategorias() {
     filtro.value = categorias.includes(anterior) ? anterior : '';
 }
 document.getElementById('filtroCategoria').addEventListener('change', atualizarListaProdutos);
+['ordenarProdutos', 'filtroEstoque'].forEach(id => document.getElementById(id).addEventListener('change', atualizarListaProdutos));
+document.getElementById('buscaProduto').addEventListener('input', atualizarListaProdutos);
 
 function statusProduto(mensagem) {
     document.getElementById('statusProduto').textContent = mensagem;
