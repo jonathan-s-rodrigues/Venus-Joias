@@ -1,4 +1,4 @@
-import { collection, onSnapshot, query, orderBy, deleteDoc, doc, updateDoc, setDoc } from "https://www.gstatic.com/firebasejs/9.22.1/firebase-firestore.js";
+import { collection, onSnapshot, query, orderBy, deleteDoc, doc, updateDoc, setDoc, runTransaction } from "https://www.gstatic.com/firebasejs/9.22.1/firebase-firestore.js";
 import { signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/9.22.1/firebase-auth.js";
 
 import { db, auth } from '../js/firebase.js';
@@ -54,12 +54,13 @@ document.getElementById('btnAddItem').addEventListener('click', () => {
         statusPedido('Informe o nome da joia, um valor maior que zero e uma quantidade inteira positiva.');
         return;
     }
-    itensTemporarios.push({ nome, valor, qtd, total: Math.round(valor * 100) * qtd / 100 });
+    const produto = produtosCache.find(p => (p.descricao || '').trim().toLowerCase() === nome.toLowerCase());
+    itensTemporarios.push({ nome, valor, qtd, total: Math.round(valor * 100) * qtd / 100, produtoId: produto?.id || null });
     renderizarRascunhoPedido();
     document.getElementById('itemNome').value = '';
     document.getElementById('itemValor').value = '';
     document.getElementById('itemQtd').value = '1';
-    statusPedido('Item adicionado. Você pode incluir mais joias ou salvar o pedido.');
+    statusPedido(produto ? 'Item adicionado. O estoque será baixado ao salvar.' : 'Item adicionado. Não está no catálogo, então não mexe no estoque.');
     document.getElementById('itemNome').focus();
 });
 
@@ -95,8 +96,7 @@ document.getElementById('btnFinalizar').addEventListener('click', async () => {
     document.querySelectorAll('#aba-pedidos .no-print input, #aba-pedidos .no-print button').forEach(el => el.disabled = true);
     statusPedido('Salvando pedido…');
     try {
-        pedidoRascunhoRef ||= doc(pedidosRef);
-        await setDoc(pedidoRascunhoRef, { cliente, data, itens: itensTemporarios.map(i => ({ ...i })), totalGeral: totalPedido(), createdAt: new Date() });
+        if (!await salvarPedidoManual(cliente, data)) { statusPedido('Pedido não salvo.'); return; }
         itensTemporarios = [];
         pedidoRascunhoRef = null;
         document.getElementById('cliente').value = '';
@@ -110,6 +110,36 @@ document.getElementById('btnFinalizar').addEventListener('click', async () => {
         renderizarRascunhoPedido();
     }
 });
+
+async function salvarPedidoManual(cliente, data) {
+    const pedir = {};
+    for (const i of itensTemporarios) if (i.produtoId) pedir[i.produtoId] = (pedir[i.produtoId] || 0) + i.qtd;
+    const faltas = Object.entries(pedir).flatMap(([id, q]) => {
+        const p = produtosCache.find(x => x.id === id), est = parseInt(p?.estoque, 10) || 0;
+        return q > est ? [`${p?.descricao}: estoque ${est}, pedido ${q}`] : [];
+    });
+    if (faltas.length && !confirm(`Estoque insuficiente:\n${faltas.join('\n')}\n\nSalvar mesmo assim (encomenda)?`)) return false;
+
+    pedidoRascunhoRef ||= doc(pedidosRef);
+    await runTransaction(db, async t => {
+        if ((await t.get(pedidoRascunhoRef)).exists()) return;
+        const prods = [];
+        for (const [id, q] of Object.entries(pedir)) {
+            const ref = doc(db, 'produtos', id);
+            prods.push({ id, q, ref, snap: await t.get(ref) });
+        }
+        const baixa = {};
+        for (const { id, q, ref, snap } of prods) {
+            if (!snap.exists()) continue;
+            const est = parseInt(snap.data().estoque, 10) || 0;
+            baixa[id] = Math.min(est, q);
+            t.update(ref, { estoque: est - baixa[id] });
+        }
+        t.set(pedidoRascunhoRef, { cliente, data, itens: itensTemporarios.map(i => ({ ...i })), totalGeral: totalPedido(), createdAt: new Date(), estoqueBaixado: true, baixa });
+    });
+    return true;
+}
+
 renderizarRascunhoPedido();
 
 function loga(msg) { console.log(msg); }
@@ -491,7 +521,24 @@ window.mudarStatus = async (id, status) => {
     }
 };
 
-window.excluirPedido = async (id) => { if (confirm('Excluir da nuvem?')) await deleteDoc(doc(db, 'pedidos', id)); };
+window.excluirPedido = async (id) => {
+    if (!confirm('Excluir este pedido da nuvem?')) return;
+    const devolver = pedidosCache.find(x => x.id === id)?.estoqueBaixado && confirm('Devolver as peças ao estoque?\nOK = devolver. Cancelar = manter a baixa.');
+    try {
+        await runTransaction(db, async t => {
+            const pedidoRef = doc(db, 'pedidos', id), pedido = await t.get(pedidoRef);
+            if (!pedido.exists()) return;
+            const o = pedido.data(), qtds = { ...o.baixa }, prods = [];
+            if (!o.baixa) for (const i of o.itens) if (i.produtoId) qtds[i.produtoId] = (qtds[i.produtoId] || 0) + i.qtd;
+            if (devolver) for (const [pid, q] of Object.entries(qtds)) {
+                const ref = doc(db, 'produtos', pid);
+                prods.push({ q, ref, snap: await t.get(ref) });
+            }
+            for (const { q, ref, snap } of prods) if (snap.exists()) t.update(ref, { estoque: (parseInt(snap.data().estoque, 10) || 0) + q });
+            t.delete(pedidoRef);
+        });
+    } catch (e) { alert('Não foi possível excluir: ' + e.message); }
+};
 
 window.enviarWhatsApp = (id) => {
     const pedido = pedidosCache.find(x => x.id === id);
