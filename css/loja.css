@@ -276,6 +276,8 @@ body {
     letter-spacing: 0.08em;
     transition: background 0.2s ease, transform 0.15s ease;
 }
+.btn-encomendar { display: block; text-align: center; text-decoration: none; }
+.btn-encomendar[hidden], .qty-controls[hidden] { display: none; }
 .btn-add:hover { background: #141414; transform: translateY(-1px); }
 
 .btn-add[disabled] {

@@ -10,6 +10,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const CAT = { pulseiras: 'Pulseiras', colares: 'Colares', brincos: 'Brincos', conjuntos: 'Conjuntos', correntes: 'Correntes', tornozeleiras: 'Tornozeleiras', acessorios: 'Acessórios', itens: 'Itens' };
 const catLabel = c => CAT[c] || (c.charAt(0).toUpperCase() + c.slice(1));
 const normCat = c => String(c || 'itens').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, '_') || 'itens';
+const linkEncomenda = p => `https://api.whatsapp.com/send?phone=${C.WHATSAPP}&text=${encodeURIComponent(`Olá! Quero encomendar: ${p.nome} (${catLabel(p.categoria)}). Pode me informar preço e prazo?${p.personalizacao === 'alianca' ? ' Número da aliança: ' : ''}`)}`;
 
 let PRODUCTS = [], cat = 'todos', termo = '', ordem = 'rel', pdpId = null, pdpQtd = 1, lastOrder = null;
 let cart = new Map(Object.entries(JSON.parse(localStorage.getItem('venus_cart') || '{}')));
@@ -37,7 +38,7 @@ function carousel(root, track, dotsEl, auto = 0) {
 function renderHero() {
   const dest = PRODUCTS.filter(p => p.destaque && p.imagem).slice(0, 4);
   const brand = `<div class="slide brand"><div><span class="tag">Vênus Joias</span><h1>Detalhes que contam histórias</h1><p>Uma seleção curada de joias com acabamento delicado, feita para elevar o seu dia a dia com sofisticação.</p><a href="#catalogo" class="btn btn-primary"><i class="fa-solid fa-gem"></i> Ver coleção</a></div><img src="Imagens/venusjoiaslogo.jpeg" alt="Vênus Joias"></div>`;
-  const items = dest.map(p => `<div class="slide"><div><span class="tag">Destaque • ${esc(catLabel(p.categoria))}</span><h1>${esc(p.nome)}</h1><p>${BRL.format(p.preco)} • ou ${C.PARCELAS_MAX}x de ${BRL.format(p.preco / C.PARCELAS_MAX)}</p><button class="btn btn-primary" data-open="${p.id}">Ver detalhes</button></div><img src="${p.imagem}" alt="${esc(p.nome)}"></div>`).join('');
+  const items = dest.map(p => `<div class="slide"><div><span class="tag">Destaque • ${esc(catLabel(p.categoria))}</span><h1>${esc(p.nome)}</h1><p>${p.estoque > 0 ? `${BRL.format(p.preco)} • ou ${C.PARCELAS_MAX}x de ${BRL.format(p.preco / C.PARCELAS_MAX)}` : 'Sob encomenda: consulte preço e prazo'}</p><button class="btn btn-primary" data-open="${p.id}">Ver detalhes</button></div><img src="${p.imagem}" alt="${esc(p.nome)}"></div>`).join('');
   $('heroTrack').innerHTML = brand + items;
   carousel($('hero'), $('heroTrack'), $('heroDots'), 6000);
 }
@@ -46,19 +47,19 @@ function renderHero() {
 const card = p => {
   const ok = p.estoque > 0, low = ok && p.estoque <= 2;
   return `<article class="product-card" data-open="${p.id}">
-    ${!ok ? '<span class="badge" style="background:#777">Esgotado</span>' : p.destaque ? '<span class="badge">Destaque</span>' : low ? '<span class="badge">Últimas unidades</span>' : ''}
+    ${!ok ? '<span class="badge">Sob encomenda</span>' : p.destaque ? '<span class="badge">Destaque</span>' : low ? '<span class="badge">Últimas unidades</span>' : ''}
     <img class="product-img" src="${p.imagem || ''}" alt="${esc(p.nome)}" loading="lazy">
     <div class="product-info"><div>
       <div class="product-title">${esc(p.nome)}</div>
-      <div class="product-meta"><div class="product-cat">${esc(catLabel(p.categoria))}</div><div class="product-price">${BRL.format(p.preco)}</div></div>
-      <div class="product-sub">ou ${C.PARCELAS_MAX}x de ${BRL.format(p.preco / C.PARCELAS_MAX)}</div>${p.personalizacao !== 'nenhuma' ? '<div class="product-sub">✍️ Personalizável</div>' : ''}</div>
-      <button class="btn-add" ${ok ? `data-add="${p.id}"` : 'disabled'}>${ok ? 'Adicionar à sacola' : 'Indisponível'}</button></div></article>`;
+      <div class="product-meta"><div class="product-cat">${esc(catLabel(p.categoria))}</div>${ok ? `<div class="product-price">${BRL.format(p.preco)}</div>` : ''}</div>
+      ${ok ? `<div class="product-sub">ou ${C.PARCELAS_MAX}x de ${BRL.format(p.preco / C.PARCELAS_MAX)}</div>` : '<div class="product-sub">Consulte preço e prazo</div>'}${p.personalizacao !== 'nenhuma' ? '<div class="product-sub">✍️ Personalizável</div>' : ''}</div>
+      ${ok ? `<button class="btn-add" data-add="${p.id}">Adicionar à sacola</button>` : `<a class="btn-add btn-encomendar" data-encomendar href="${esc(linkEncomenda(p))}" target="_blank" rel="noopener">Encomendar</a>`}</div></article>`;
 };
 
 function filtered() {
   let l = PRODUCTS.filter(p => (cat === 'todos' || p.categoria === cat) && (!termo || (p.nome + ' ' + catLabel(p.categoria)).toLowerCase().includes(termo)));
-  if (ordem === 'menor') l.sort((a, b) => a.preco - b.preco);
-  else if (ordem === 'maior') l.sort((a, b) => b.preco - a.preco);
+  if (ordem === 'menor') l.sort((a, b) => (a.estoque <= 0) - (b.estoque <= 0) || (a.estoque > 0 ? a.preco - b.preco : 0));
+  else if (ordem === 'maior') l.sort((a, b) => (a.estoque <= 0) - (b.estoque <= 0) || (a.estoque > 0 ? b.preco - a.preco : 0));
   else if (ordem === 'az') l.sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR', { numeric: true }));
   else l.sort((a, b) => (b.estoque > 0) - (a.estoque > 0) || b.destaque - a.destaque || b.created - a.created);
   return l;
@@ -96,6 +97,14 @@ function openPdp(id) {
   $('pdpTamBox').hidden = p.personalizacao !== 'alianca'; $('pdpGravBox').hidden = true;
   $('pdpGravar').checked = false; $('pdpTamanho').value = ''; $('pdpGravTexto').value = ''; $('pdpPersErro').textContent = '';
   $('pdpGravPreco').textContent = `(+ ${BRL.format(p.gravacaoPreco)})`;
+  const ok = p.estoque > 0;
+  $('pdpAdd').hidden = !ok; $('pdpEncomendar').hidden = ok;
+  if (!ok) {
+    ['pdpPreco', 'pdpParc', 'pdpPix'].forEach(i => $(i).textContent = '');
+    $('pdpPers').hidden = true; $('pdpQtyBox').hidden = true;
+    $('pdpEstoque').innerHTML = '<span class="stock-badge">Sob encomenda: consulte preço e prazo</span>';
+    $('pdpEncomendar').href = linkEncomenda(p);
+  }
   $('pdp').classList.add('open');
 }
 $('pdpMais').onclick = () => { const p = PRODUCTS.find(x => x.id === pdpId); if (p && pdpQtd < p.estoque) $('pdpQtd').textContent = ++pdpQtd; };
@@ -253,6 +262,7 @@ $('okFechar').onclick = () => { closeCart(); view('cart'); };
 /* ---------- Eventos ---------- */
 document.addEventListener('click', e => {
   const t = e.target;
+  if (t.closest('[data-encomendar]')) return;
   const add = t.closest('[data-add]'); if (add) { e.stopPropagation(); const pr = PRODUCTS.find(x => x.id === add.dataset.add); return pr && pr.personalizacao !== 'nenhuma' ? openPdp(pr.id) : addToCart(add.dataset.add); }
   const open = t.closest('[data-open]'); if (open) return openPdp(open.dataset.open);
   const c = t.closest('[data-cat]'); if (c) { cat = c.dataset.cat; renderFilters(); renderCatalog(); $('mobile-menu-modal').classList.remove('open'); return; }
