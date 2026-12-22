@@ -103,6 +103,7 @@ document.getElementById('btnFinalizar').addEventListener('click', async () => {
         itensTemporarios = [];
         pedidoRascunhoRef = null;
         document.getElementById('cliente').value = '';
+        document.getElementById('statusNovo').value = 'pendente';
         document.getElementById('data').value = hojeLocal();
         statusPedido('Pedido salvo! Ele já está disponível no histórico abaixo.');
     } catch (error) {
@@ -138,7 +139,7 @@ async function salvarPedidoManual(cliente, data) {
             baixa[id] = Math.min(est, q);
             t.update(ref, { estoque: est - baixa[id] });
         }
-        t.set(pedidoRascunhoRef, { cliente, data, itens: itensTemporarios.map(i => ({ ...i })), totalGeral: totalPedido(), createdAt: new Date(), estoqueBaixado: true, baixa });
+        t.set(pedidoRascunhoRef, { cliente, data, itens: itensTemporarios.map(i => ({ ...i })), totalGeral: totalPedido(), createdAt: new Date(), status: document.getElementById('statusNovo').value || 'pendente', estoqueBaixado: true, baixa });
     });
     return true;
 }
@@ -213,6 +214,12 @@ onAuthStateChanged(auth, (user) => {
     }
 });
 
+function statusSelect(p) {
+    const lista = p.origem === 'site' ? ['novo', 'pago', 'enviado', 'entregue', 'cancelado'] : ['pendente', 'pago', 'enviado', 'entregue', 'cancelado'];
+    const atual = p.status || 'pendente';
+    return `<div class="no-print" style="margin-top:8px"><select onchange="mudarStatus('${p.id}', this.value)" style="max-width:240px">${lista.map(x => `<option value="${x}" ${atual === x ? 'selected' : ''}>Status: ${x}</option>`).join('')}</select></div>`;
+}
+
 function carregarPedidosCloud() {
     onSnapshot(query(pedidosRef, orderBy('createdAt', 'desc')), (snapshot) => {
         pedidosCache = snapshot.docs.map(docSnap => ({ id: docSnap.id, ...docSnap.data() }));
@@ -227,7 +234,7 @@ function carregarPedidosCloud() {
                 <div class="pedido-header"><span>Cliente: ${escapeHtml(p.cliente)}${p.telefone ? ' • ' + escapeHtml(p.telefone) : ''}${p.origem === 'site' ? ' <small>(site)</small>' : ''}</span><span>${escapeHtml(p.data)}</span></div>
                 ${p.itens.map(i => `<div class="pedido-item"><span>${escapeHtml(i.nome)}${descPers(i)}</span><span>${i.qtd}x</span><span>R$ ${Number(i.total).toFixed(2)}</span></div>`).join('')}
                 ${p.entrega ? `<div style="font-size:.8rem;padding:8px 0">🚚 ${escapeHtml(p.entrega.servicoNome || p.entrega.tipo)}${p.entrega.rua ? ' — ' + escapeHtml(p.entrega.rua + ', ' + p.entrega.numero + ' ' + (p.entrega.bairro || '') + ' ' + (p.entrega.cidade || '') + '/' + (p.entrega.uf || '')) : ''} &nbsp;|&nbsp; 💳 ${escapeHtml(p.pagamento || '-')}${p.obs ? ' &nbsp;|&nbsp; 📝 ' + escapeHtml(p.obs) : ''}</div>` : ''}
-                ${p.status ? `<div class="no-print" style="margin-top:8px"><select onchange="mudarStatus('${p.id}', this.value)" style="max-width:240px">${['novo','pago','enviado','entregue','cancelado'].map(x => `<option value="${x}" ${p.status === x ? 'selected' : ''}>Status: ${x}</option>`).join('')}</select></div>` : ''}
+                ${statusSelect(p)}
                 <div class="pedido-footer">Total Geral: R$ ${Number(p.totalGeral).toFixed(2)}</div>
                 <div class="acoes-pedido no-print">
                     <button class="btn-mini btn-whatsapp" onclick="enviarWhatsApp('${p.id}')">WhatsApp</button>
@@ -718,11 +725,10 @@ function renderDashboard() {
     const per = document.getElementById('dashPeriodo')?.value || 'tudo';
     const h = new Date(), ano = String(h.getFullYear()), mesAtual = ano + '-' + String(h.getMonth() + 1).padStart(2, '0');
     const dentro = p => { const d = String(p.data || ''); return per === 'tudo' || (per === 'ano' && d.startsWith(ano)) || (per === 'mes' && d.startsWith(mesAtual)); };
-    // Venda válida: pedido do site só depois de pago; pedido manual conta, exceto cancelado
-    const valida = p => p.origem === 'site' ? ['pago', 'enviado', 'entregue'].includes(p.status) : p.status !== 'cancelado';
+    const valida = p => ['pago', 'enviado', 'entregue'].includes(p.status);
     const receita = p => Math.max(0, Number(p.totalGeral || 0) - Number(p.frete || 0));   // frete não é faturamento
     const vendas = pedidosCache.filter(p => valida(p) && dentro(p));
-    const aguardando = pedidosCache.filter(p => p.origem === 'site' && p.status === 'novo').length;
+    const aguardando = pedidosCache.filter(p => !p.status || ['novo', 'pendente'].includes(p.status)).length;
 
     const meses = {}, prod = {}, cats = {};
     let fat = 0, itensVendidos = 0, gravacoes = 0, qtdGrav = 0, pro = 0, semCusto = 0;
