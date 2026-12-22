@@ -16,19 +16,26 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
-    match /pedidos/{id} {
-      // Cliente (logada ou visitante) só cria pedido novo, dela, sem campos de pagamento
-      allow create: if isAdmin() || (
-        request.auth != null
-        && request.resource.data.origem == 'site'
-        && request.resource.data.status == 'novo'
-        && request.resource.data.uid == request.auth.uid
-        && !request.resource.data.keys().hasAny(['mpStatus','mpInitPoint','mpPaymentId','mpPreferenceId','mpMetodo','estoqueBaixado'])
-      );
-      // Cliente lê só os próprios pedidos; admin lê todos
-      allow read: if isAdmin() || (request.auth != null && resource.data.uid == request.auth.uid);
-      allow update, delete: if isAdmin();
+    match /produtos_custo/{id} {
+      allow read, write: if isAdmin();
     }
+
+   match /pedidos/{id} {
+  allow create: if isAdmin() || (
+    request.auth != null
+    && request.resource.data.origem == 'site'
+    && request.resource.data.status == 'novo'
+    && request.resource.data.uid == request.auth.uid
+    && request.resource.data.keys().hasOnly(['cliente','telefone','data','origem','status','uid','pagamento','entrega','obs','itens','subtotal','desconto','frete','totalGeral','createdAt'])
+    && request.resource.data.cliente is string && request.resource.data.cliente.size() <= 120
+    && request.resource.data.telefone is string && request.resource.data.telefone.size() <= 30
+    && request.resource.data.obs is string && request.resource.data.obs.size() <= 500
+    && request.resource.data.itens is list && request.resource.data.itens.size() >= 1 && request.resource.data.itens.size() <= 50
+    && request.resource.data.totalGeral is number && request.resource.data.totalGeral > 0
+  );
+  allow read: if isAdmin() || (request.auth != null && resource.data.uid == request.auth.uid);
+  allow update, delete: if isAdmin();
+}
 
     // Perfil da cliente (só logada, só o próprio)
     match /clientes/{uid} {
