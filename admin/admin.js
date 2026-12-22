@@ -528,16 +528,38 @@ document.getElementById('btnCancelar').addEventListener('click', () => {
 });
 
 window.mudarStatus = async (id, status) => {
-    const p = pedidosCache.find(x => x.id === id);
-    await updateDoc(doc(db, 'pedidos', id), { status });
-    // Ao marcar como pago, baixa o estoque (uma única vez)
-    if (status === 'pago' && p && !p.estoqueBaixado && p.itens.every(i => i.produtoId)) {
-        for (const i of p.itens) {
-            const prod = produtosCache.find(x => x.id === i.produtoId);
-            if (prod) await updateDoc(doc(db, 'produtos', i.produtoId), { estoque: Math.max(0, (parseInt(prod.estoque, 10) || 0) - i.qtd) });
-        }
-        await updateDoc(doc(db, 'pedidos', id), { estoqueBaixado: true });
-    }
+    try {
+        await runTransaction(db, async t => {
+            const pedidoRef = doc(db, 'pedidos', id), snap = await t.get(pedidoRef);
+            if (!snap.exists()) return;
+            const o = snap.data();
+            const upd = { status };
+            // O pedido deve estar "com estoque baixado"? Site: só depois de pago. Manual: sempre, exceto cancelado.
+            const deve = status !== 'cancelado' && (o.origem !== 'site' || ['pago', 'enviado', 'entregue'].includes(status));
+            // Pedido manual antigo (antes do controle de estoque): não mexe no estoque
+            const legado = o.origem !== 'site' && o.estoqueBaixado === undefined;
+            if (!legado && deve !== !!o.estoqueBaixado) {
+                const qtds = {};
+                if (!deve && o.baixa) Object.assign(qtds, o.baixa);
+                else for (const i of o.itens || []) if (i.produtoId) qtds[i.produtoId] = (qtds[i.produtoId] || 0) + i.qtd;
+                const prods = [];
+                for (const [pid, q] of Object.entries(qtds)) {
+                    const ref = doc(db, 'produtos', pid);
+                    prods.push({ pid, q, ref, snap: await t.get(ref) });
+                }
+                const baixa = {};
+                for (const { pid, q, ref, snap: ps } of prods) {
+                    if (!ps.exists()) continue;
+                    const est = parseInt(ps.data().estoque, 10) || 0;
+                    if (deve) { baixa[pid] = Math.min(est, q); t.update(ref, { estoque: est - baixa[pid] }); }
+                    else t.update(ref, { estoque: est + q });
+                }
+                upd.estoqueBaixado = deve;
+                upd.baixa = deve ? baixa : deleteField();
+            }
+            t.update(pedidoRef, upd);
+        });
+    } catch (e) { alert('Não foi possível alterar o status: ' + e.message); }
 };
 
 window.excluirPedido = async (id) => {
