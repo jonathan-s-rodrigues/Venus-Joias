@@ -1,3 +1,4 @@
+import { getAuth } from 'firebase-admin/auth';
 import { db, initError, mp, CFG, r2, siteUrl, cotarFrete, carregarItens, HttpErr } from './_lib.js';
 import { notificar, resumoPedido } from './_notificar.js';
 
@@ -13,6 +14,9 @@ export default async function handler(req, res) {
     const ref = db.collection('pedidos').doc(orderId), snap = await ref.get();
     if (!snap.exists) return erro(res, 404, 'Pedido não encontrado');
     const o = snap.data();
+    const token = (req.headers.authorization || '').replace('Bearer ', '');
+    const user = await getAuth().verifyIdToken(token).catch(() => null);
+    if (!user || user.uid !== o.uid) return erro(res, 401, 'Entre na sua conta para pagar');
     if (o.origem !== 'site' || !['pix', 'cartao'].includes(o.pagamento)) return erro(res, 400, 'Pedido não é elegível para pagamento online');
     if (o.status === 'pago') return erro(res, 409, 'Pedido já pago');
     if (o.mpInitPoint) return res.json({ url: o.mpInitPoint });

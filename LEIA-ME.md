@@ -3,7 +3,7 @@
 ## Antes de publicar
 1. **js/config.js**: coloque sua chave Pix (`PIX_CHAVE`), frete e desconto.
 2. **Firebase → Firestore → Regras**: cole o conteúdo de `firestore.rules` e publique.
-3. **Authentication → Sign-in method**: mantenha *Anônimo* e *E-mail/senha* ativos; em *Authorized domains* adicione seu domínio.
+3. **Authentication → Sign-in method**: ative *Google* e *E-mail/senha*; em *Authorized domains* adicione seu domínio. Para liberar o painel, crie no Firestore um documento `admins/{UID}` para cada administrador (use o UID exibido em Authentication → Users). O login anônimo não é necessário para a loja.
 4. Publique a pasta inteira na Vercel (raiz = esta pasta). Precisa ser HTTPS para instalar como app.
 ## Como funciona
 - Produto marcado com ⭐ no painel aparece em **Destaques** e no **carrossel**.

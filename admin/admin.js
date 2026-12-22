@@ -1,15 +1,10 @@
-import { collection, onSnapshot, query, orderBy, deleteDoc, doc, updateDoc, setDoc, runTransaction, getDocs, writeBatch, deleteField } from "https://www.gstatic.com/firebasejs/9.22.1/firebase-firestore.js";
+import { collection, onSnapshot, query, orderBy, deleteDoc, doc, getDoc, updateDoc, setDoc, runTransaction, writeBatch, deleteField } from "https://www.gstatic.com/firebasejs/9.22.1/firebase-firestore.js";
 import { signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/9.22.1/firebase-auth.js";
 
 import { db, auth } from '../js/firebase.js';
+import { observarProdutos, salvarProduto, removerProduto } from './custos.js';
 const pedidosRef = collection(db, "pedidos");
 const produtosRef = collection(db, "produtos");
-const custosRef = collection(db, "produtos_custo");
-let custosCache = {};
-let produtosBrutos = [];
-const ADMINS = ['jonathansantos8b@gmail.com'];
-const ehAdmin = u => !!u && !u.isAnonymous && ADMINS.includes(String(u.email).toLowerCase());
-
 let itensTemporarios = [];
 let pedidosCache = [];
 let produtosCache = [];
@@ -188,7 +183,7 @@ function fazerLogin() {
 
 document.getElementById('btnSair').onclick = () => signOut(auth);
 
-onAuthStateChanged(auth, (user) => {
+onAuthStateChanged(auth, async (user) => {
     const overlay = document.getElementById('login-overlay');
     const btnSair = document.getElementById('btnSair');
 
@@ -199,7 +194,9 @@ onAuthStateChanged(auth, (user) => {
         return;
     }
 
-    if (ehAdmin(user)) {
+    const ehAdmin = user && !user.isAnonymous &&
+        (await getDoc(doc(db, 'admins', user.uid)).catch(() => null))?.exists();
+    if (ehAdmin) {
         overlay.style.display = 'none';
         btnSair.style.display = 'inline-block';
         carregarPedidosCloud();
@@ -232,7 +229,7 @@ function carregarPedidosCloud() {
         container.innerHTML = pedidosCache.map(p => `
             <div class="pedido-salvo">
                 <div class="pedido-header"><span>Cliente: ${escapeHtml(p.cliente)}${p.telefone ? ' • ' + escapeHtml(p.telefone) : ''}${p.origem === 'site' ? ' <small>(site)</small>' : ''}</span><span>${escapeHtml(p.data)}</span></div>
-                ${p.itens.map(i => `<div class="pedido-item"><span>${escapeHtml(i.nome)}${descPers(i)}</span><span>${i.qtd}x</span><span>R$ ${Number(i.total).toFixed(2)}</span></div>`).join('')}
+                ${p.itens.map(i => `<div class="pedido-item"><span>${escapeHtml(i.nome)}${descPers(i)}</span><span>${Number(i.qtd)}x</span><span>R$ ${Number(i.total).toFixed(2)}</span></div>`).join('')}
                 ${p.entrega ? `<div style="font-size:.8rem;padding:8px 0">🚚 ${escapeHtml(p.entrega.servicoNome || p.entrega.tipo)}${p.entrega.rua ? ' — ' + escapeHtml(p.entrega.rua + ', ' + p.entrega.numero + ' ' + (p.entrega.bairro || '') + ' ' + (p.entrega.cidade || '') + '/' + (p.entrega.uf || '')) : ''} &nbsp;|&nbsp; 💳 ${escapeHtml(p.pagamento || '-')}${p.obs ? ' &nbsp;|&nbsp; 📝 ' + escapeHtml(p.obs) : ''}</div>` : ''}
                 ${statusSelect(p)}
                 <div class="pedido-footer">Total Geral: R$ ${Number(p.totalGeral).toFixed(2)}</div>
@@ -250,28 +247,17 @@ function carregarPedidosCloud() {
     });
 }
 
-function montarProdutos() {
-    // junta vitrine + custos (se ainda houver custo no produto, usa como reserva até migrar)
-    produtosCache = produtosBrutos.map(p => ({ ...p, custo: custosCache[p.id]?.custo ?? p.custo, precoSugerido: custosCache[p.id]?.precoSugerido ?? p.precoSugerido })).sort((a, b) =>
-        categoriaNome(a.categoria).localeCompare(categoriaNome(b.categoria), 'pt-BR') ||
-        String(a.descricao || '').localeCompare(String(b.descricao || ''), 'pt-BR', { numeric: true }) || a.id.localeCompare(b.id));
-    atualizarFiltroCategorias();
-    atualizarListaProdutos();
-    atualizarDatalistProdutos();
-}
-
 function carregarProdutosCloud() {
-    onSnapshot(custosRef, (s) => {
-        custosCache = Object.fromEntries(s.docs.map(d => [d.id, d.data()]));
-        montarProdutos();
-    }, (erro) => console.error('[admin] erro ao ler custos:', erro));
-    onSnapshot(produtosRef, (snapshot) => {
-        produtosBrutos = snapshot.docs.map(docSnap => ({ ...docSnap.data(), id: docSnap.id }));
-        montarProdutos();
+    observarProdutos((lista) => {
+        produtosCache = lista.sort((a, b) =>
+            categoriaNome(a.categoria).localeCompare(categoriaNome(b.categoria), 'pt-BR') ||
+            String(a.descricao || '').localeCompare(String(b.descricao || ''), 'pt-BR', { numeric: true }) || a.id.localeCompare(b.id));
+        atualizarFiltroCategorias();
+        atualizarListaProdutos();
+        atualizarDatalistProdutos();
     }, (erro) => {
         console.error('[admin] erro Firestore:', erro);
-        const msg = erro?.code === 'permission-denied' ? 'Sem permissão. Confira se as regras do Firestore foram publicadas e se você entrou com e-mail e senha.' : 'Erro ao carregar: ' + (erro?.message || erro);
-        document.getElementById('listaProdutos').innerHTML = '<p class="vazio">' + msg + '</p>';
+        document.getElementById('listaProdutos').innerHTML = '<p class="vazio">Não foi possível carregar os produtos. Confira as regras do Firestore.</p>';
     });
 }
 
@@ -503,14 +489,14 @@ document.getElementById('btnSalvarProduto').addEventListener('click', async () =
     statusProduto('Salvando produto…');
     const editando = Boolean(produtoEmEdicao);
     try {
-        const dados = { descricao, estoque, categoria: document.getElementById('prodCategoria').value || 'itens', precoFinal, destaque: document.getElementById('prodDestaque').checked, personalizacao: document.getElementById('prodPersonalizacao').value, gravacaoPreco, updatedAt: new Date() };
+        const dados = { descricao, estoque, categoria: document.getElementById('prodCategoria').value || 'itens', precoFinal, destaque: document.getElementById('prodDestaque').checked, personalizacao: document.getElementById('prodPersonalizacao').value, gravacaoPreco, custo, embalagem: 9, precoSugerido, updatedAt: new Date() };
         if (fotoEmEdicao !== null) dados.foto = fotoEmEdicao;
-        const id = editando ? produtoEmEdicao : (novoProdutoRef ||= doc(produtosRef)).id;
-        const batch = writeBatch(db);
-        if (editando) batch.update(doc(db, 'produtos', id), { ...dados, custo: deleteField(), embalagem: deleteField(), precoSugerido: deleteField() });
-        else batch.set(doc(db, 'produtos', id), { ...dados, foto: fotoEmEdicao, createdAt: new Date() });
-        batch.set(doc(db, 'produtos_custo', id), { custo, embalagem: 9, precoSugerido, updatedAt: new Date() });
-        await batch.commit();
+        if (editando) {
+            await salvarProduto(produtoEmEdicao, dados, false);
+        } else {
+            novoProdutoRef ||= doc(produtosRef);
+            await salvarProduto(novoProdutoRef.id, { ...dados, foto: fotoEmEdicao, createdAt: new Date() }, true);
+        }
         limparEditorProduto();
         statusProduto(editando ? 'Alterações salvas. A foto foi preservada ou atualizada conforme sua escolha.' : 'Produto cadastrado. Você já pode adicionar o próximo.');
     } catch (error) {
@@ -636,13 +622,7 @@ window.editarProduto = (id) => {
     document.getElementById('prodDescricao')?.focus?.();
 };
 
-window.excluirProduto = async (id) => {
-    if (!confirm('Tem certeza que deseja excluir este produto?')) return;
-    const b = writeBatch(db);
-    b.delete(doc(db, 'produtos', id));
-    b.delete(doc(db, 'produtos_custo', id));
-    await b.commit();
-};
+window.excluirProduto = async (id) => { if (confirm('Tem certeza que deseja excluir este produto?')) await removerProduto(id); };
 
 function configurarAbas() {
     document.querySelectorAll('.aba-nav').forEach(btn => {
@@ -694,7 +674,7 @@ window.imprimirPedido = (id) => {
         if (g?.texto) partes.push('Gravar: <b>“' + escapeHtml(g.texto) + '”</b>');
         const box = partes.length ? `<div class="grav">✍️ GRAVAÇÃO — ${partes.join(' &nbsp;•&nbsp; ')}</div>` : '';
         const unit = i.valor ?? (Number(i.total) / (i.qtd || 1));
-        return `<tr><td>${escapeHtml(i.nome)}${box}</td><td class="c">${i.qtd}</td><td class="r">${brl(unit)}</td><td class="r">${brl(i.total)}</td></tr>`;
+        return `<tr><td>${escapeHtml(i.nome)}${box}</td><td class="c">${Number(i.qtd)}</td><td class="r">${brl(unit)}</td><td class="r">${brl(i.total)}</td></tr>`;
     }).join('');
     const logo = new URL('../Imagens/venusjoiaslogo.jpeg', location.href).href;
     const html = `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>Pedido</title><style>
@@ -805,17 +785,3 @@ function renderDashboard() {
         <p class="dash-nota"><strong>Pró-labore</strong> = lucro de 20% da sua fórmula de preço, somado por peça vendida: (custo × 1,20 + R$ 9,00) × 1,10 × 0,20. É o valor previsto pela fórmula: não considera desconto no Pix nem preço final ajustado à mão, e a gravação fica de fora.${semCusto ? ` <strong>${semCusto} peça(s) sem custo cadastrado</strong> (produto excluído ou lançamento manual sem produto) ficaram fora do cálculo.` : ''}<br>Contam como venda: pedidos do site já <strong>pagos</strong> (pago, enviado ou entregue) e pedidos lançados aqui no painel (exceto cancelados). O faturamento não inclui frete; os totais por produto e categoria incluem gravação.</p>`;
 }
 document.getElementById('dashPeriodo')?.addEventListener('change', renderDashboard);
-
-window.migrarCusto = async () => {
-    const snap = await getDocs(produtosRef);
-    let n = 0;
-    for (const d of snap.docs) {
-        const x = d.data();
-        if (x.custo === undefined && x.precoSugerido === undefined && x.embalagem === undefined) continue;
-        const b = writeBatch(db);
-        b.set(doc(db, 'produtos_custo', d.id), { custo: x.custo ?? null, embalagem: x.embalagem ?? 9, precoSugerido: x.precoSugerido ?? null, updatedAt: new Date() }, { merge: true });
-        b.update(d.ref, { custo: deleteField(), embalagem: deleteField(), precoSugerido: deleteField() });
-        await b.commit(); n++;
-    }
-    alert(`${n} produto(s) migrado(s).`);
-};

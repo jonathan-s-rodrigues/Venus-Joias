@@ -1,6 +1,6 @@
 import { db, auth } from './firebase.js';
 import { collection, getDocs, addDoc } from "https://www.gstatic.com/firebasejs/9.22.1/firebase-firestore.js";
-import { signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/9.22.1/firebase-auth.js";
+import { exigirLogin } from './login.js';
 import { CONFIG as C } from './config.js';
 import { truckStart } from './truck.js';
 
@@ -211,6 +211,7 @@ function summaryText(o) {
 
 $('viewCheckout').addEventListener('submit', async ev => {
   ev.preventDefault(); const erro = m => $('coErro').textContent = m; erro('');
+  if (!auth.currentUser || auth.currentUser.isAnonymous) return erro('Entre na sua conta para fazer o pedido.');
   const t = totals(), its = items(); if (!its.length) return erro('Sua sacola está vazia.');
   const nome = $('coNome').value.trim(), fone = $('coFone').value.replace(/\D/g, '');
   if (nome.length < 3) return erro('Informe seu nome completo.');
@@ -223,7 +224,8 @@ $('viewCheckout').addEventListener('submit', async ev => {
   if (t.ent === 'frete') { if (!freteSel) return erro('Informe o CEP e escolha o frete.'); end.servicoId = freteSel.id; end.servicoNome = freteSel.nome; end.prazo = freteSel.prazo ?? null; }
   const d = new Date(), data = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   const order = {
-    cliente: nome, telefone: $('coFone').value.trim(), data, uid: auth.currentUser?.uid || null, origem: 'site', status: 'novo', pagamento: t.pag, entrega: end, obs: $('coObs').value.trim(),
+    uid: auth.currentUser.uid,
+    cliente: nome, telefone: $('coFone').value.trim(), data, origem: 'site', status: 'novo', pagamento: t.pag, entrega: end, obs: $('coObs').value.trim(),
     itens: its.map(i => ({ produtoId: i.id, nome: i.nome, valor: i.precoUnit, qtd: i.qtd, total: Math.round(i.precoUnit * 100) * i.qtd / 100, personalizacao: i.grav || null, gravacaoValor: i.gravPreco })),
     subtotal: t.sub, desconto: t.desc, frete: t.frete, totalGeral: t.total, createdAt: new Date()
   };
@@ -235,7 +237,7 @@ $('viewCheckout').addEventListener('submit', async ev => {
   if (ref && ['pix', 'cartao'].includes(t.pag)) {
     btn.textContent = 'Abrindo pagamento…';
     try {
-      const [r] = await Promise.all([fetch('/api/criar-pagamento', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ orderId: ref.id }) }), anim.min]);
+      const [r] = await Promise.all([fetch('/api/criar-pagamento', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await auth.currentUser.getIdToken()}` }, body: JSON.stringify({ orderId: ref.id }) }), anim.min]);
       const j = await r.json().catch(() => ({ erro: `Servidor de pagamento indisponível (código ${r.status}). Confira se o site foi publicado na Vercel com a pasta api/.` }));
       if (!r.ok) console.error('[pagamento]', r.status, j);
       if (r.ok && j.url) { await anim.success(); cart.clear(); save(); location.href = j.url; return; }
@@ -255,7 +257,15 @@ $('viewCheckout').addEventListener('submit', async ev => {
   view('ok');
 });
 $('copyPix').onclick = () => navigator.clipboard?.writeText(C.PIX_CHAVE).then(() => toast('Chave Pix copiada'));
-$('goCheckout').onclick = () => { if (items().length) { view('checkout'); renderTotals(); cotarFrete(); } };
+$('goCheckout').onclick = async () => {
+  if (!items().length) return;
+  closeCart();
+  const u = await exigirLogin();
+  openCart();
+  if (!u) return;
+  if (!$('coNome').value) $('coNome').value = u.displayName || '';
+  view('checkout'); renderTotals(); cotarFrete();
+};
 $('backCart').onclick = () => view('cart');
 $('okFechar').onclick = () => { closeCart(); view('cart'); };
 
@@ -292,8 +302,6 @@ $('optCartao').textContent = `Até ${C.PARCELAS_MAX}x no cartão • ambiente se
 
 /* ---------- Dados ---------- */
 async function load() {
-  // não derruba a sessão do admin se ele estiver logado no mesmo navegador
-  try { const u = await new Promise(r => { const off = onAuthStateChanged(auth, x => { off(); r(x); }); }); if (!u) await signInAnonymously(auth); } catch { }
   try {
     const snap = await getDocs(collection(db, 'produtos'));
     PRODUCTS = snap.docs.map(d => { const x = d.data() || {}; const preco = Number(x.precoFinal ?? 0);
