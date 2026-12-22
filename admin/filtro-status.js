@@ -7,6 +7,8 @@ const STATUS = {
   cancelado: { nome: 'Cancelado',  fundo: '#fde3e1', cor: '#9b1c14', borda: '#d0362c' },
   manual:    { nome: 'Sem status', fundo: '#ececec', cor: '#444444', borda: '#999999' },
 };
+// 'pendente' e 'novo' são o mesmo status
+const chaveDe = v => v === 'pendente' ? 'novo' : v;
 const lista = document.getElementById('containerPedidos');
 const barra = document.createElement('div');
 barra.className = 'no-print';
@@ -25,7 +27,7 @@ function aplicar() {
   let visiveis = 0;
   for (const card of cards) {
     const select = card.querySelector('select');
-    const chave = select && STATUS[select.value] ? select.value : 'manual';
+    const chave = select && STATUS[chaveDe(select.value)] ? chaveDe(select.value) : 'manual';
     const s = STATUS[chave];
     total[chave] = (total[chave] || 0) + 1;
     card.style.borderLeft = `6px solid ${s.borda}`;
@@ -33,7 +35,7 @@ function aplicar() {
       pintar(select, s);
       select.style.fontWeight = '600';
       for (const o of select.options) {
-        o.textContent = 'Status: ' + (STATUS[o.value]?.nome || o.value);
+        o.textContent = 'Status: ' + (STATUS[chaveDe(o.value)]?.nome || o.value);
         o.style.cssText = 'background:#fff;color:#1f1f1f';
       }
     }
