@@ -18,7 +18,7 @@ service cloud.firestore {
     }
 
     // Custos: só admin lê e grava
-    match /produtos_privado/{id} {
+    match /produtos_custo/{id} {
       allow read, write: if admin();
     }
 
