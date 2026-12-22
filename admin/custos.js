@@ -1,4 +1,4 @@
-// Produtos = dados públicos (produtos) + custos (produtos_privado)
+// Produtos = dados públicos (produtos) + custos (produtos_custo)
 import { collection, doc, onSnapshot, writeBatch, deleteField } from "https://www.gstatic.com/firebasejs/9.22.1/firebase-firestore.js";
 import { db } from '../js/firebase.js';
 
@@ -15,8 +15,8 @@ async function migrar(lista) {
       const lote = writeBatch(db);
       for (const p of antigos.slice(i, i + 100)) {
         const priv = {}, limpa = {};
-        for (const k of PRIVADOS) if (k in p) { priv[k] = p[k]; limpa[k] = deleteField(); }
-        lote.set(doc(db, 'produtos_privado', p.id), priv, { merge: true });
+        for (const k of PRIVADOS) if (k in p) { if (Number(p[k]) > 0) priv[k] = p[k]; limpa[k] = deleteField(); }
+        lote.set(doc(db, 'produtos_custo', p.id), priv, { merge: true });
         lote.update(doc(db, 'produtos', p.id), limpa);
       }
       await lote.commit();
@@ -39,7 +39,7 @@ export function observarProdutos(aoMudar, aoErrar) {
     publicos = s.docs.map(d => ({ ...d.data(), id: d.id }));
     emitir(); migrar(publicos);
   }, aoErrar);
-  onSnapshot(collection(db, 'produtos_privado'), s => {
+  onSnapshot(collection(db, 'produtos_custo'), s => {
     privados = new Map(s.docs.map(d => [d.id, d.data()]));
     emitir();
   }, aoErrar);
@@ -50,13 +50,13 @@ export async function salvarProduto(id, dados, novo) {
   for (const k of PRIVADOS) if (k in publico) { priv[k] = publico[k]; delete publico[k]; }
   const lote = writeBatch(db), ref = doc(db, 'produtos', id);
   if (novo) lote.set(ref, publico); else lote.update(ref, publico);
-  lote.set(doc(db, 'produtos_privado', id), priv, { merge: true });
+  lote.set(doc(db, 'produtos_custo', id), priv, { merge: true });
   await lote.commit();
 }
 
 export async function removerProduto(id) {
   const lote = writeBatch(db);
   lote.delete(doc(db, 'produtos', id));
-  lote.delete(doc(db, 'produtos_privado', id));
+  lote.delete(doc(db, 'produtos_custo', id));
   await lote.commit();
 }
