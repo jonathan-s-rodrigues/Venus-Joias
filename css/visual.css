@@ -1,0 +1,19 @@
+/* Acabamento da loja. Carregar depois de loja.css */
+.product-img{height:auto;aspect-ratio:1;transition:transform .5s ease}
+.product-card:hover .product-img{transform:scale(1.04)}
+.product-info{position:relative;background:#fff}
+.sec-head h2{position:relative;padding-bottom:8px}
+.sec-head h2::after{content:"";position:absolute;left:0;bottom:0;width:44px;height:2px;background:#b39b6b}
+:is(button,a,input,select,textarea):focus-visible{outline:2px solid #8a7340;outline-offset:2px}
+html{scroll-behavior:smooth}
+#catalogo{scroll-margin-top:90px}
+/* Celular: duas peças por linha, para a cliente comparar sem rolar tanto */
+@media(max-width:560px){
+  .products-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .products-grid .product-info{padding:10px;gap:8px}
+  .products-grid .product-title{font-size:.95rem}
+  .products-grid .product-meta{flex-direction:column;gap:2px}
+  .products-grid .btn-add{font-size:.68rem;letter-spacing:.02em;padding:11px 6px;text-transform:none}
+  .products-grid .badge{top:8px;left:8px;font-size:.58rem;padding:4px 7px}
+}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.product-img{transition:none}}
